@@ -121,6 +121,7 @@ show_progress() {
 
 # Viewport: adjust vp_top to keep cursor visible
 # Uses items[], need_scroll, visible_count, vp_top from caller
+# shellcheck disable=SC2154 # The multiselect widget owns these documented caller-local arrays and dimensions.
 _adjust_viewport() {
     local cursor="$1" item_count="$2"
     if $need_scroll && [[ $cursor -lt $item_count ]]; then

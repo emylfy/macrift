@@ -110,7 +110,7 @@ _apply_success() {
     fi
     _log_file "[  ok] $message"
     local category="${MACRIFT_APPLY_CATEGORIES[$entry]:-Other}"
-    MACRIFT_APPLY_COUNTS[$category]=$(( ${MACRIFT_APPLY_COUNTS[$category]:-0} + 1 ))
+    MACRIFT_APPLY_COUNTS["$category"]=$(( ${MACRIFT_APPLY_COUNTS[$category]:-0} + 1 ))
 }
 
 _apply_category_report() {

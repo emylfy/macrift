@@ -29,9 +29,9 @@ _menu_geometry() {
 # Only layout and event handlers write state. Rendering reads it without changes.
 _menu_measure() {
     local -n layout_state="$1"
-    read -r layout_state[terminal_width] layout_state[menu_width] \
-        layout_state[label_width] layout_state[detail_width] layout_state[scrolling] \
-        layout_state[visible_rows] layout_state[frame_height] \
+    read -r 'layout_state[terminal_width]' 'layout_state[menu_width]' \
+        'layout_state[label_width]' 'layout_state[detail_width]' 'layout_state[scrolling]' \
+        'layout_state[visible_rows]' 'layout_state[frame_height]' \
         < <(_menu_geometry "${layout_state[widest_label]}" \
             "${layout_state[title_width]}" "${layout_state[last_row]}" "${layout_state[chrome]}")
 }
@@ -74,21 +74,21 @@ _menu_handle_key() {
             (( cursor > last )) && cursor=$last
             ;;
         right|enter)
-            event_state[result]="${event_actions[cursor]}"
-            event_state[done]=true
+            event_state['result']="${event_actions[cursor]}"
+            event_state['done']=true
             ;;
         left|esc)
-            if (( event_state[depth] > 1 )); then
-                event_state[result]=0
-                event_state[done]=true
+            if [[ "${event_state[depth]}" -gt 1 ]]; then
+                event_state['result']=0
+                event_state['done']=true
             fi
             ;;
         [1-9])
             for ((index=0; index<=last; index++)); do
                 if [[ "${event_actions[index]}" == "$key" ]]; then
                     cursor=$index
-                    event_state[result]="$key"
-                    event_state[done]=true
+                    event_state['result']="$key"
+                    event_state['done']=true
                     break
                 fi
             done

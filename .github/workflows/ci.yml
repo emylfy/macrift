@@ -11,7 +11,7 @@ jobs:
     name: Lint & Validate
     strategy:
       matrix:
-        os: [macos-14, macos-latest]
+        os: [macos-15, macos-latest]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v5

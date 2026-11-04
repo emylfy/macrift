@@ -102,7 +102,7 @@ _snapshot_apply() {
         IFS= read -r manifest || return 0
         [[ -n "$manifest" ]] || return 0
         # Expand a literal ~/ without evaluating shell expressions from input.
-        [[ "$manifest" == '~/'* ]] && manifest="$HOME/${manifest:2}"
+        [[ "$manifest" == \~/* ]] && manifest="$HOME/${manifest:2}"
     else
         manifest="${paths[$((choice - 1))]}"
     fi

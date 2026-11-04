@@ -90,7 +90,7 @@ _tweak_wizard() {
             category_label="${category_label%%~*}"
             if (( ${#category_label} > label_width )); then label_width=${#category_label}; fi
             category_value=$(_friendly_val "$category_value")
-            [[ "$category_value" == "$HOME"/* ]] && category_value="~/${category_value#"$HOME"/}"
+            [[ "$category_value" == "$HOME"/* ]] && category_value=\~/${category_value#"$HOME"/}
             if (( ${#category_value} > value_width )); then value_width=${#category_value}; fi
         done
 
@@ -112,7 +112,7 @@ _tweak_wizard() {
         local -a display_values=()
         for i in "${units[@]}"; do
             IFS='|' read -r label current new_val rest <<< "${AUDIT_ENTRIES[$i]}"
-            display_values[$i]=$(_friendly_val "$new_val")
+            display_values[i]=$(_friendly_val "$new_val")
         done
         local first_draw=true
 
@@ -174,7 +174,7 @@ _tweak_wizard() {
                     marker="✓"; tone="$GREEN"
                 fi
                 case "$value" in true) value="on" ;; false) value="off" ;; esac
-                [[ "$value" == "$HOME"/* ]] && value="~/${value#"$HOME"/}"
+                [[ "$value" == "$HOME"/* ]] && value=\~/${value#"$HOME"/}
                 local width=$((label_width + 3 + value_width))
                 [[ $width -gt $((cols - 10)) ]] && width=$((cols - 10))
                 [[ $width -lt 12 ]] && width=12

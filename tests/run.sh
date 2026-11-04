@@ -717,19 +717,27 @@ eq "wheel burst: keyboard movement stays single step" \
     "$(wheel_burst_probe $'\e[B\e[B')" 'down:1/down:1'
 
 # Cursor persistence compares complete IDs, including section context.
-(
+if (
     MENU_STATE_FILE="$ENG_STATE/menu-position"
     _menu_pos_set DNS 2
     _menu_pos_set 'Apply DNS' 7
     _menu_pos_set 'macrift › DNS' 3
     [[ "$(_menu_pos_get DNS)" == 2 && "$(_menu_pos_get 'Apply DNS')" == 7 && "$(_menu_pos_get 'macrift › DNS')" == 3 ]]
-) && ok "menu positions: overlapping names stay independent" || no "menu positions: overlapping names stay independent"
-(
+); then
+    ok "menu positions: overlapping names stay independent"
+else
+    no "menu positions: overlapping names stay independent"
+fi
+if (
     local_empty="$ENG_STATE/empty-input"; : > "$local_empty"
     exec {MACRIFT_INPUT_FD}<"$local_empty"
     MACRIFT_PENDING_EVENT_READY=false; MACRIFT_RESIZED=false
     if _read_key eof_key; then exit 1; fi
-) && ok "terminal input: EOF returns failure" || no "terminal input: EOF returns failure"
+); then
+    ok "terminal input: EOF returns failure"
+else
+    no "terminal input: EOF returns failure"
+fi
 restore_output=$(MACRIFT_UI_STTY='' _terminal_restore 2>&1)
 if [[ "$restore_output" == *$'\e[?2026l'* && "$restore_output" == *$'\e[?1000l'* && "$restore_output" == *$'\e[?1006l'* && "$restore_output" == *$'\e[?25h'* ]]; then
     ok "terminal restore: disables sync and mouse, restores cursor"
@@ -747,7 +755,11 @@ menu_reducer_probe() (
     _menu_handle_key model actions enter
     [[ "${model[result]}" == 2 && "${model[done]}" == true ]]
 )
-menu_reducer_probe && ok "menu model: batched movement clamps and selects" || no "menu model: batched movement clamps and selects"
+if menu_reducer_probe; then
+    ok "menu model: batched movement clamps and selects"
+else
+    no "menu model: batched movement clamps and selects"
+fi
 menu_back_probe() (
     local -A model=([cursor]=0 [depth]=1 [result]=0 [done]=false)
     local -a actions=(1 2 0)
@@ -757,7 +769,11 @@ menu_back_probe() (
     _menu_handle_key model actions esc
     [[ "${model[done]}" == true && "${model[result]}" == 0 ]]
 )
-menu_back_probe && ok "menu model: back respects menu depth" || no "menu model: back respects menu depth"
+if menu_back_probe; then
+    ok "menu model: back respects menu depth"
+else
+    no "menu model: back respects menu depth"
+fi
 menu_render_probe() (
     local -A model=(
         [widest_label]=5 [title_width]=9 [last_row]=2 [chrome]=5
@@ -770,11 +786,16 @@ menu_render_probe() (
     _menu_render model items notes >/dev/null 2>&1
     [[ "$(declare -p model)" == "$before" ]]
 )
-menu_render_probe && ok "menu renderer: state remains unchanged" || no "menu renderer: state remains unchanged"
+if menu_render_probe; then
+    ok "menu renderer: state remains unchanged"
+else
+    no "menu renderer: state remains unchanged"
+fi
 
 # Menu-specific notes must not remain visible to the next/nested menu.
 description_scope_probe() (
     local -a descriptions=("Specific action" "") MENU_DESCRIPTIONS=()
+    # shellcheck disable=SC2329 # Invoked indirectly by _menu_with_descriptions.
     show_menu() { printf '%s' "${MENU_DESCRIPTIONS[0]:-none}"; }
     _menu_with_descriptions Test descriptions One Two Back
     printf '/%s' "${MENU_DESCRIPTIONS[0]:-none}"
@@ -1074,9 +1095,10 @@ DRIVER
 _frame_geom() { # name depth title keys widget-and-args...
     local name="$1" depth="$2" wtitle="$3" keys="$4"; shift 4
     # shellcheck disable=SC2086  # keys is a space-separated list on purpose
-    printf '%s\n' $keys > "$TFG/keys"
+    read -ra key_list <<< "$keys"
+    printf '%s\n' "${key_list[@]}" > "$TFG/keys"
     local out
-    out=$(MACRIFT_NO_INIT=1 MACRIFT_THEME=dark TERM=xterm-256color \
+    out=$(env MACRIFT_NO_INIT=1 MACRIFT_THEME=dark TERM=xterm-256color \
           MACRIFT_DIR="$ROOT" TFG="$TFG" TFG_DEPTH="$depth" TFG_TITLE="$wtitle" \
           "$BASH" "$TFG/driver.sh" "$@" 2>&1 >/dev/null)
     local n painted frame1
@@ -1101,8 +1123,9 @@ _frame_geom "geometry: wizard"                2 ""  "down"  _tweak_wizard "Cat:0
 # Entering/reviewing selects nothing; Space opts in, a second Space selects reset.
 for probe in 'enter:0:0' 'space enter:1:0' 'r enter:0:1' 'space space enter:0:0' 'r r enter:0:0' 'a enter:4:0' 'a a enter:0:0'; do
     IFS=: read -r keys expected_apply expected_reset <<< "$probe"
-    printf '%s\n' $keys > "$TFG/keys"
-    result=$(MACRIFT_NO_INIT=1 MACRIFT_THEME=dark TERM=xterm-256color \
+    read -ra key_list <<< "$keys"
+    printf '%s\n' "${key_list[@]}" > "$TFG/keys"
+    result=$(env MACRIFT_NO_INIT=1 MACRIFT_THEME=dark TERM=xterm-256color \
         MACRIFT_DIR="$ROOT" TFG="$TFG" "$BASH" "$TFG/driver.sh" wizard_selection_probe 2>/dev/null)
     eq "wizard selection: $keys" "$result" "APPLY=$expected_apply RESET=$expected_reset"
 done
@@ -1111,30 +1134,30 @@ done
 _frame_geom "geometry: multiselect installed view" 2 "" "i down" multiselect_installed_probe
 _frame_geom "geometry: multiselect scrolling" 2 "" "down" show_multiselect "Packages" Item{1..35}
 printf 'enter\n' > "$TFG/keys"
-ms_result=$(MACRIFT_NO_INIT=1 MACRIFT_THEME=dark TERM=xterm-256color \
+ms_result=$(env MACRIFT_NO_INIT=1 MACRIFT_THEME=dark TERM=xterm-256color \
     MACRIFT_DIR="$ROOT" TFG="$TFG" "$BASH" "$TFG/driver.sh" multiselect_optional_probe 2>/dev/null)
 eq "multiselect: gap removal preserves optional indices and notes" "$ms_result" "one~First note"
 
 # Shrinking the terminal must preserve cursor and selected packages.
 printf 'down\nresize\nenter\n' > "$TFG/keys"
-resize_choice=$(MACRIFT_NO_INIT=1 MACRIFT_THEME=dark TERM=xterm-256color \
+resize_choice=$(env MACRIFT_NO_INIT=1 MACRIFT_THEME=dark TERM=xterm-256color \
     MACRIFT_DIR="$ROOT" TFG="$TFG" TFG_DEPTH=2 TFG_RESIZE_TEST=1 \
     "$BASH" "$TFG/driver.sh" show_menu "Resize" Item{1..30} Back 2>/dev/null)
 eq "resize: menu preserves cursor" "$resize_choice" 2
 printf 'space\nresize\nenter\n' > "$TFG/keys"
-resize_selection=$(MACRIFT_NO_INIT=1 MACRIFT_THEME=dark TERM=xterm-256color \
+resize_selection=$(env MACRIFT_NO_INIT=1 MACRIFT_THEME=dark TERM=xterm-256color \
     MACRIFT_DIR="$ROOT" TFG="$TFG" TFG_DEPTH=2 TFG_RESIZE_TEST=1 \
     "$BASH" "$TFG/driver.sh" show_multiselect "Resize" one two 2>/dev/null)
 eq "resize: multiselect preserves selection" "$resize_selection" two
 printf 'space\nresize\nenter\n' > "$TFG/keys"
-resize_wizard=$(MACRIFT_NO_INIT=1 MACRIFT_THEME=dark TERM=xterm-256color \
+resize_wizard=$(env MACRIFT_NO_INIT=1 MACRIFT_THEME=dark TERM=xterm-256color \
     MACRIFT_DIR="$ROOT" TFG="$TFG" TFG_DEPTH=2 TFG_RESIZE_TEST=1 \
     "$BASH" "$TFG/driver.sh" wizard_selection_probe 2>/dev/null)
 eq "resize: wizard preserves selection" "$resize_wizard" 'APPLY=1 RESET=0'
 
 # Matching preferences have a distinct marker and remain outside bulk selection.
 printf 'enter\n' > "$TFG/keys"
-matching_out=$(MACRIFT_NO_INIT=1 MACRIFT_THEME=dark TERM=xterm-256color \
+matching_out=$(env MACRIFT_NO_INIT=1 MACRIFT_THEME=dark TERM=xterm-256color \
     MACRIFT_DIR="$ROOT" TFG="$TFG" "$BASH" "$TFG/driver.sh" _tweak_wizard "Cat:0:6" 2>&1 >/dev/null | \
     LC_ALL=C perl -pe 's/\e\[[0-9;?]*[a-zA-Z]//g')
 if printf '%s' "$matching_out" | grep -q '✓ Already matching'; then
@@ -1147,7 +1170,7 @@ fi
 # hidden-Back menu — the viewport skip for the trailing item used to apply to
 # the last regular item too, letting the cursor walk off the bottom edge.
 printf 'down\n%.0s' {1..35} > "$TFG/keys"
-scroll_out=$(MACRIFT_NO_INIT=1 MACRIFT_THEME=dark TERM=xterm-256color \
+scroll_out=$(env MACRIFT_NO_INIT=1 MACRIFT_THEME=dark TERM=xterm-256color \
              MACRIFT_DIR="$ROOT" TFG="$TFG" TFG_DEPTH=2 TFG_TITLE="T" TFG_LINES=14 \
              "$BASH" "$TFG/driver.sh" show_menu "T" Item{1..30} "Back" 2>&1 >/dev/null | \
              LC_ALL=C perl -pe 's/\e\[[0-9;?]*[a-zA-Z]//g')
@@ -1159,7 +1182,7 @@ fi
 # Decorative audit separators must not hide any tweak or consume cursor steps.
 printf 'down\n%.0s' {1..35} > "$TFG/keys"
 printf 'enter\n' >> "$TFG/keys"
-wizard_scroll_out=$(MACRIFT_NO_INIT=1 MACRIFT_THEME=dark TERM=xterm-256color \
+wizard_scroll_out=$(env MACRIFT_NO_INIT=1 MACRIFT_THEME=dark TERM=xterm-256color \
     MACRIFT_DIR="$ROOT" TFG="$TFG" TFG_DEPTH=2 TFG_LINES=14 \
     "$BASH" "$TFG/driver.sh" wizard_scroll_probe 2>&1 >/dev/null | \
     LC_ALL=C perl -pe 's/\e\[[0-9;?]*[a-zA-Z]//g')
