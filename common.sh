@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
-# macrift — shared utilities
+# macrift — application bootstrap and shared module loader
+# Sourcing initializes runtime flags, session state, cleanup traps and libraries.
+# MACRIFT_NO_INIT skips shell options and runtime resources for isolated tests.
 
 # MACRIFT_NO_INIT lets the test suite source this file for its functions alone,
 # without enabling errexit or installing traps/temp files. Production never sets it.
@@ -30,17 +32,22 @@ MACRIFT_OS_VER="${MACRIFT_OS_VER:-$(sw_vers -productVersion 2>/dev/null || echo 
 
 # Restore cursor on exit, clean up state file
 _macrift_cleanup() {
-    printf "\033[?25h" 2>/dev/null
+    if declare -F _terminal_restore >/dev/null; then
+        _terminal_restore "${MACRIFT_ORIGINAL_STTY:-}"
+    elif [[ -n "${MACRIFT_ORIGINAL_STTY:-}" ]]; then
+        stty "$MACRIFT_ORIGINAL_STTY" </dev/tty 2>/dev/null || true
+    fi
     rm -f "$MENU_STATE_FILE"
 }
 
 # Shared state file for menu cursor positions (per macrift run).
 # Needed because show_menu runs in a $() subshell — in-memory var won't persist.
 # Created via mktemp (random name, mode 0600) so a shared /tmp can't be seeded
-# with a symlink at a predictable path; falls back to a PID name if mktemp fails.
+# with a symlink at a predictable path. Initialization stops if mktemp fails.
 # Skipped under MACRIFT_NO_INIT so sourcing for tests leaves no temp file / trap.
 if [[ -z "${MACRIFT_NO_INIT:-}" ]]; then
-    MENU_STATE_FILE="$(mktemp "${TMPDIR:-/tmp}/macrift-menu.XXXXXX" 2>/dev/null || printf '%s' "${TMPDIR:-/tmp}/macrift-menu.$$")"
+    MACRIFT_ORIGINAL_STTY=$(stty -g </dev/tty 2>/dev/null) || MACRIFT_ORIGINAL_STTY=""
+    MENU_STATE_FILE=$(mktemp "${TMPDIR:-/tmp}/macrift-menu.XXXXXX") || exit 1
     trap '_macrift_cleanup; sudo -k 2>/dev/null' EXIT
     trap 'exit 130' INT TERM
 fi

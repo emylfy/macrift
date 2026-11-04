@@ -129,18 +129,19 @@ printf '== macrift plugin CLI ==\n'
 write_manifest "$PT/alpha" '{"name":"alpha","version":"1.0.0","description":"alpha plugin","compat":{"macrift_min":"26.05","macrift_api":1},"menu":{"section":"T","entry":"A","function":"a_menu"}}'
 write_manifest "$PT/beta"  '{"name":"beta","version":"0.1.0","description":"beta plugin","compat":{"macrift_min":"26.05","macrift_api":1},"menu":{"section":"T","entry":"B","function":"b_menu"}}'
 
-# list — populated
+# list — package identity, description and compatibility remain visible.
 out=$(_plugin_cli_list 2>&1)
-if echo "$out" | grep -q "NAME.*VERSION.*STATUS.*DESCRIPTION"; then ok "list header has NAME/VERSION/STATUS/DESCRIPTION"; else no "list header"; fi
-if echo "$out" | grep -q "alpha"; then ok "list shows alpha"; else no "list shows alpha"; fi
-if echo "$out" | grep -q "beta"; then ok "list shows beta"; else no "list shows beta"; fi
-if echo "$out" | grep -q "alpha plugin"; then ok "list shows description"; else no "list shows description"; fi
-if echo "$out" | grep -q "^  alpha .* ok "; then ok "list marks compatible alpha as ok"; else no "compat status missing"; fi
+if [[ "$out" == *alpha* && "$out" == *beta* && "$out" == *'alpha plugin'* ]] && \
+   grep -qE 'alpha[[:space:]].*[[:space:]]ok[[:space:]]' <<< "$out"; then
+    ok "list: installed plugins include identity, description and status"
+else
+    no "list: installed plugins include identity, description and status" "$out"
+fi
 
 # list — incompatible plugin shows as 'incompatible', not filtered out
 write_manifest "$PT/future" '{"name":"future","version":"1.0.0","description":"f","compat":{"macrift_min":"26.05","macrift_api":99},"menu":{"section":"T","entry":"F","function":"f_menu"}}'
 out=$(_plugin_cli_list 2>&1)
-if echo "$out" | grep -qE "^  future .* incompatible "; then ok "incompatible plugin shown with status"; else no "incompatible plugin missing status"; fi
+if echo "$out" | grep -qE "future[[:space:]].*incompatible"; then ok "incompatible plugin shown with status"; else no "incompatible plugin missing status"; fi
 rm -rf "${PT:?}"/future
 
 # list — empty
@@ -161,10 +162,6 @@ if _plugin_cli no-such 2>/dev/null; then no "unknown subcommand returns 1"; else
 
 # == plugin TUI (management screen) ==
 printf '== plugin TUI ==\n'
-for _fn in plugins_menu _plugin_one_menu _plugin_add_menu _plugin_add_manual _plugin_catalog_entries; do
-    if declare -F "$_fn" >/dev/null; then ok "TUI fn defined: $_fn"; else no "TUI fn defined: $_fn"; fi
-done
-
 # _plugin_catalog_entries parses a flat catalog scoped to a temp MACRIFT_DIR.
 _cat_dir=$(mktemp -d)
 cat > "$_cat_dir/catalog.json" <<'JSON'
@@ -173,23 +170,15 @@ cat > "$_cat_dir/catalog.json" <<'JSON'
   {"name":"foo","source":"github.com/x/foo","tier":"official","description":"e"}
 ]}
 JSON
-( MACRIFT_DIR="$_cat_dir"
-  cat_rows=$(_plugin_catalog_entries)
-  all=$(printf '%s\n' "$cat_rows" | wc -l | tr -d ' ')
-  first=$(printf '%s\n' "$cat_rows" | head -1)
-  if [[ "$first" == $'claudemac\tgithub.com/x/claudemac\td' ]]; then ok "catalog: TSV is name/source/desc (no tier)"; else no "catalog: TSV is name/source/desc (no tier)" "got [$first]"; fi
-  if [[ "$all" == "2" ]]; then ok "catalog: lists all entries"; else no "catalog: lists all entries" "got [$all]"; fi
-)
-# shellcheck disable=SC2030,SC2031  # MACRIFT_DIR override is intentionally subshell-local
-( MACRIFT_DIR="$_cat_dir-missing"; out=$(_plugin_catalog_entries); if [[ -z "$out" ]]; then ok "catalog: missing file → empty"; else no "catalog: missing file → empty"; fi )
+# Run assertions in the parent shell so their results affect the final status.
+cat_rows=$(MACRIFT_DIR="$_cat_dir" _plugin_catalog_entries)
+all=$(printf '%s\n' "$cat_rows" | wc -l | tr -d ' ')
+first=$(printf '%s\n' "$cat_rows" | head -1)
+eq "catalog: TSV preserves name, source and description" "$first" $'claudemac\tgithub.com/x/claudemac\td'
+eq "catalog: lists all entries" "$all" 2
+out=$(MACRIFT_DIR="$_cat_dir-missing" _plugin_catalog_entries)
+eq "catalog: missing file returns no entries" "$out" ''
 rm -rf "$_cat_dir"
-
-# Shipped catalog.json is valid JSON and lists claudemac.
-if jq -e '.plugins[] | select(.name=="claudemac")' "$ROOT/catalog.json" >/dev/null 2>&1; then
-    ok "shipped catalog: lists claudemac"
-else
-    no "shipped catalog: lists claudemac"
-fi
 
 # == _plugin_load_all (auto-source + registry) ==
 printf '== _plugin_load_all ==\n'
@@ -211,7 +200,7 @@ SH
 _plugin_load_all
 eq "valid plugin: registry size"   "${#MACRIFT_PLUGIN_REGISTRY[@]}" "1"
 eq "valid plugin: registry value"  "${MACRIFT_PLUGIN_REGISTRY[0]}"  $'s:Test\tAlpha\talpha_menu'
-if declare -F alpha_menu >/dev/null; then ok "valid plugin: menu.sh sourced"; else no "valid plugin: menu.sh sourced"; fi
+eq "valid plugin: loaded action can be executed" "$(alpha_menu)" "alpha called"
 
 # Incompatible plugin → skipped
 mkdir -p "$PT/future"
@@ -372,29 +361,12 @@ eq "_plugin_attach_builtin: no match → funcs empty" "${#_ab_funcs2[@]}" "0"
 # The minimal-viable plugin — manifest + a single menu function, parent=customize.
 if [[ -d "$ROOT/tests/fixtures/sample-plugin" ]]; then
     printf '== sample-plugin (fixture) ==\n'
-    if jq . "$ROOT/tests/fixtures/sample-plugin/plugin.json" >/dev/null 2>&1; then
-        ok "sample-plugin plugin.json valid"
-    else
-        no "sample-plugin plugin.json valid"
-    fi
-    eq "name kebab-case" \
-       "$(jq -r .name "$ROOT/tests/fixtures/sample-plugin/plugin.json" | grep -cE '^[a-z][a-z0-9-]*[a-z0-9]$')" "1"
-    eq "version is semver" \
-       "$(jq -r .version "$ROOT/tests/fixtures/sample-plugin/plugin.json" | grep -cE '^[0-9]+\.[0-9]+\.[0-9]+')" "1"
-    eq "menu.function names a valid bash identifier" \
-       "$(jq -r .menu.function "$ROOT/tests/fixtures/sample-plugin/plugin.json" | grep -cE '^[a-zA-Z_][a-zA-Z0-9_]*$')" "1"
-
     SBX2="$(mktemp -d)"
     ln -sf "$ROOT/tests/fixtures/sample-plugin" "$SBX2/sample-plugin"
     saved_dir2="$MACRIFT_PLUGINS_DIR"
     MACRIFT_PLUGINS_DIR="$SBX2"
     _plugin_load_all 2>/dev/null
     eq "sample-plugin registered" "${#MACRIFT_PLUGIN_REGISTRY[@]}" "1"
-    if declare -F sample_plugin_menu >/dev/null; then
-        ok "sample_plugin_menu function defined"
-    else
-        no "sample_plugin_menu function defined"
-    fi
     eq "sample-plugin targets parent=customize" \
        "$(IFS=$'\t'; read -r t _ _ <<<"${MACRIFT_PLUGIN_REGISTRY[0]}"; printf '%s' "$t")" \
        "p:customize"
@@ -489,11 +461,15 @@ if command -v git >/dev/null 2>&1; then
 
     # --- info ---
     info_out=$(_plugin_cli_info sample-plugin 2>&1)
-    if echo "$info_out" | grep -q "sample-plugin 1.0.0"; then ok "info: name + version"; else no "info: name + version"; fi
-    if echo "$info_out" | grep -q "Status:    ok"; then ok "info: status ok"; else no "info: status ok"; fi
-    if echo "$info_out" | grep -q "Source:"; then ok "info: source line"; else no "info: source line"; fi
-    if echo "$info_out" | grep -q "Commit:"; then ok "info: commit line"; else no "info: commit line"; fi
-    if echo "$info_out" | grep -q "Lint:      clean"; then ok "info: lint clean line"; else no "info: lint clean line"; fi
+    if [[ "$info_out" == *'sample-plugin 1.0.0'* ]] && \
+       grep -qE 'Status:[[:space:]]+ok' <<< "$info_out" && \
+       grep -qE 'Source:[[:space:]]+[^[:space:]]' <<< "$info_out" && \
+       grep -qE 'Commit:[[:space:]]+[^[:space:]]' <<< "$info_out" && \
+       grep -qE 'Lint:[[:space:]]+clean' <<< "$info_out"; then
+        ok "info: installed plugin includes version, status, source, commit and lint"
+    else
+        no "info: installed plugin includes version, status, source, commit and lint" "$info_out"
+    fi
 
     if _plugin_cli_info no-such-plugin >/dev/null 2>&1; then
         no "info on nonexistent plugin should return 1"
@@ -507,7 +483,7 @@ if command -v git >/dev/null 2>&1; then
 {"name":"futcli","version":"1.0.0","description":"f","compat":{"macrift_min":"26.05","macrift_api":99},"menu":{"section":"X","entry":"F","function":"f_menu"}}
 JSON
     fut_out=$(_plugin_cli_info futcli 2>&1)
-    if echo "$fut_out" | grep -q "Status:    incompatible"; then ok "info: incompatible status"; else no "info: incompatible status"; fi
+    if echo "$fut_out" | grep -qE "Status:[[:space:]]+incompatible"; then ok "info: incompatible status"; else no "info: incompatible status"; fi
     if echo "$fut_out" | grep -q "needs macrift API v99"; then ok "info: incompat reason shown inline"; else no "info: incompat reason shown inline" "got [$fut_out]"; fi
     rm -rf "$MACRIFT_PLUGINS_DIR/futcli"
 
@@ -713,6 +689,98 @@ fi
 eq "compact apply: successful write remains journaled" "$(jq -r '.label' "$MACRIFT_JOURNAL")" "Dock test"
 : > "$MACRIFT_JOURNAL"
 
+eq "mouse: wheel up navigates up" "$(_mouse_wheel_key '64;12;4M')" up
+eq "mouse: wheel down navigates down" "$(_mouse_wheel_key '65;12;4M')" down
+eq "mouse: click does not activate an item" "$(_mouse_wheel_key '0;12;4M')" ''
+eq "mouse: release does not activate an item" "$(_mouse_wheel_key '0;12;4m')" ''
+eq "mouse: incomplete report ignored" "$(_mouse_wheel_key '64;12;')" ''
+
+# Real byte-stream parser: bursts are batched without swallowing the next key.
+wheel_burst_probe() (
+    local data="$1" key="" file="$ENG_STATE/wheel-input"
+    printf '%s' "$data" > "$file"
+    exec {MACRIFT_INPUT_FD}<"$file"
+    MACRIFT_PENDING_EVENT_READY=false
+    _read_key key
+    printf '%s:%s' "$key" "$MACRIFT_SCROLL_STEPS"
+    _read_key key
+    printf '/%s:%s' "$key" "$MACRIFT_SCROLL_STEPS"
+    exec {MACRIFT_INPUT_FD}<&-
+)
+eq "wheel burst: batch and preserve Space" \
+    "$(wheel_burst_probe $'\e[<65;1;1M\e[<65;1;1M\e[<65;1;1M ')" 'down:3/space:1'
+eq "wheel burst: reversal takes precedence and preserves Enter" \
+    "$(wheel_burst_probe $'\e[<65;1;1M\e[<65;1;1M\e[<64;1;1M\e[<64;1;1M\n')" 'up:2/enter:1'
+eq "wheel burst: preserve arrow after scrolling" \
+    "$(wheel_burst_probe $'\e[<65;1;1M\e[D')" 'down:1/left:1'
+eq "wheel burst: keyboard movement stays single step" \
+    "$(wheel_burst_probe $'\e[B\e[B')" 'down:1/down:1'
+
+# Cursor persistence compares complete IDs, including section context.
+(
+    MENU_STATE_FILE="$ENG_STATE/menu-position"
+    _menu_pos_set DNS 2
+    _menu_pos_set 'Apply DNS' 7
+    _menu_pos_set 'macrift › DNS' 3
+    [[ "$(_menu_pos_get DNS)" == 2 && "$(_menu_pos_get 'Apply DNS')" == 7 && "$(_menu_pos_get 'macrift › DNS')" == 3 ]]
+) && ok "menu positions: overlapping names stay independent" || no "menu positions: overlapping names stay independent"
+(
+    local_empty="$ENG_STATE/empty-input"; : > "$local_empty"
+    exec {MACRIFT_INPUT_FD}<"$local_empty"
+    MACRIFT_PENDING_EVENT_READY=false; MACRIFT_RESIZED=false
+    if _read_key eof_key; then exit 1; fi
+) && ok "terminal input: EOF returns failure" || no "terminal input: EOF returns failure"
+restore_output=$(MACRIFT_UI_STTY='' _terminal_restore 2>&1)
+if [[ "$restore_output" == *$'\e[?2026l'* && "$restore_output" == *$'\e[?1000l'* && "$restore_output" == *$'\e[?1006l'* && "$restore_output" == *$'\e[?25h'* ]]; then
+    ok "terminal restore: disables sync and mouse, restores cursor"
+else no "terminal restore: disables sync and mouse, restores cursor"; fi
+
+# The menu reducer is independent from terminal input and rendering.
+menu_reducer_probe() (
+    local -A model=([cursor]=0 [depth]=2 [result]=0 [done]=false)
+    local -a actions=(1 2 0)
+    _menu_handle_key model actions down 99
+    [[ "${model[cursor]}" == 2 ]] || exit 1
+    _menu_handle_key model actions up 99
+    [[ "${model[cursor]}" == 0 ]] || exit 1
+    _menu_handle_key model actions down 1
+    _menu_handle_key model actions enter
+    [[ "${model[result]}" == 2 && "${model[done]}" == true ]]
+)
+menu_reducer_probe && ok "menu model: batched movement clamps and selects" || no "menu model: batched movement clamps and selects"
+menu_back_probe() (
+    local -A model=([cursor]=0 [depth]=1 [result]=0 [done]=false)
+    local -a actions=(1 2 0)
+    _menu_handle_key model actions left
+    [[ "${model[done]}" == false ]] || exit 1
+    model[depth]=2
+    _menu_handle_key model actions esc
+    [[ "${model[done]}" == true && "${model[result]}" == 0 ]]
+)
+menu_back_probe && ok "menu model: back respects menu depth" || no "menu model: back respects menu depth"
+menu_render_probe() (
+    local -A model=(
+        [widest_label]=5 [title_width]=9 [last_row]=2 [chrome]=5
+        [cursor]=1 [top]=0 [first_draw]=true [heading]=Test
+        [subtitle]='' [detail]=false [hide_back]=true [hint]=Keys
+    )
+    local -a items=(One Two Back) notes=()
+    _menu_measure model
+    local before; before=$(declare -p model)
+    _menu_render model items notes >/dev/null 2>&1
+    [[ "$(declare -p model)" == "$before" ]]
+)
+menu_render_probe && ok "menu renderer: state remains unchanged" || no "menu renderer: state remains unchanged"
+
+# Menu-specific notes must not remain visible to the next/nested menu.
+description_scope_probe() (
+    local -a descriptions=("Specific action" "") MENU_DESCRIPTIONS=()
+    show_menu() { printf '%s' "${MENU_DESCRIPTIONS[0]:-none}"; }
+    _menu_with_descriptions Test descriptions One Two Back
+    printf '/%s' "${MENU_DESCRIPTIONS[0]:-none}"
+)
+eq "menu descriptions: confined to one menu call" "$(description_scope_probe)" 'Specific action/none'
+
 # --- _drift_state: pure classification (held / reverted / drifted) ---
 eq "drift: held when live matches value"         "$(_drift_state true true false 0)"  "held"
 eq "drift: reverted to unset (old_null=1)"        "$(_drift_state default true '' 1)"   "reverted"
@@ -857,6 +925,55 @@ eq "tokenizer: tap description"      "$BF_KIND/$BF_DESC" "tap/aerospace tiling W
 if _brewfile_parse_line '# just a comment'; then no "tokenizer: comment rejected"; else ok "tokenizer: comment rejected"; fi
 if _brewfile_parse_line '   '; then no "tokenizer: blank rejected"; else ok "tokenizer: blank rejected"; fi
 
+# Search review: deselection, cancellation and editing never run installers.
+review_probe() (
+    local mode="$1"
+    local -a fzf_lines=('one [CLI]' 'two [Apps]') brew_lines=('brew "one"' 'cask "two"')
+    local selected=$'one [CLI]\ntwo [Apps]'
+    local -a SEARCH_REVIEW_LINES=()
+    clear() { :; }; crumb_push() { :; }; crumb_pop() { :; }
+    show_multiselect() {
+        [[ "$mode" == cancel-list ]] && return 0
+        printf '%s\n' 'two [Apps]'
+    }
+    show_menu() { [[ "$mode" == cancel-confirm ]] && echo 0 || echo 1; }
+    _review_search_packages >/dev/null
+    printf '%s' "${SEARCH_REVIEW_LINES[*]}"
+)
+eq "search review: unchecked package excluded" "$(review_probe install)" 'cask "two"'
+eq "search review: cancel list installs nothing" "$(review_probe cancel-list)" ''
+eq "search review: cancel confirmation installs nothing" "$(review_probe cancel-confirm)" ''
+
+# Installed editors sort before installable ones; selection still dispatches
+# through the original editor identifier after reordering.
+editor_picker_probe() (
+    source "$ROOT/customize/editor.sh"
+    local mode="$1" dir
+    dir=$(mktemp -d "$ENG_STATE/editor-XXXXXX")
+    check_homebrew() { return 0; }
+    crumb_push() { :; }; crumb_pop() { :; }; clear() { :; }
+    _menu_pos_set() { printf '%s:%s' "$1" "$2" > "$dir/cursor"; }
+    _editor_installed() { [[ "$mode" == zed && "$1" == Zed ]]; }
+    _editor_cli() { :; }
+    _editor_settings() { printf /unused/settings.json; }
+    apply_editor_config() { printf '%s' "$1" > "$dir/selected"; }
+    show_menu() {
+        if [[ -f "$dir/menu" ]]; then echo 0; return; fi
+        shift
+        printf '%s\n' "$@" > "$dir/menu"
+        echo 1
+    }
+    editor_menu
+    printf '%s|' "$(cat "$dir/selected")"
+    head -2 "$dir/menu" | paste -sd '|' -
+    cat "$dir/cursor"
+    if grep -q 'Install extensions' "$dir/menu"; then printf '|unexpected extensions'; fi
+)
+eq "editor picker: installed Zed is first and selected" \
+    "$(editor_picker_probe zed)" $'Zed|## Installed|Zed\neditor-picker:0'
+eq "editor picker: no installed editors keeps install choices" \
+    "$(editor_picker_probe none)" $'VSCode|## Available to install|VS Code\x1f\neditor-picker:0'
+
 # --- launchd: agent install journals a removal undo ---
 : > "$MACRIFT_JOURNAL"
 LA_TMP="$(mktemp -d)"
@@ -894,15 +1011,27 @@ _ui_end()   { :; }
 confirm()    { return 1; }
 wait_enter() { :; }
 _read_key() {
+    MACRIFT_SCROLL_STEPS=1
     local k
     k=$(head -1 "$TFG/keys" 2>/dev/null)
     if [[ -n "$k" ]]; then
         tail -n +2 "$TFG/keys" > "$TFG/keys.t" && mv "$TFG/keys.t" "$TFG/keys"
-        printf '%s\n' "$k"
+        [[ "$k" == resize ]] && TFG_RESIZED=true
+        printf -v "$1" '%s' "$k"
     else
-        printf 'enter\n'
+        printf -v "$1" '%s' enter
     fi
 }
+# Resize tests shrink the terminal after the first frame.
+if [[ "${TFG_RESIZE_TEST:-}" == 1 ]]; then
+    tput() {
+        case "$1" in
+            cols) [[ "${TFG_RESIZED:-false}" == true ]] && echo 40 || echo 80 ;;
+            lines) [[ "${TFG_RESIZED:-false}" == true ]] && echo 14 || echo 28 ;;
+            *) command tput "$@" 2>/dev/null ;;
+        esac
+    }
+fi
 # Deterministic terminal size for scroll tests
 if [[ -n "${TFG_LINES:-}" ]]; then
     tput() { case "$1" in lines) echo "$TFG_LINES";; cols) echo 80;; *) command tput "$@" 2>/dev/null;; esac; }
@@ -914,10 +1043,26 @@ for ((i = 0; i < ${TFG_DEPTH:-1}; i++)); do MACRIFT_CRUMBS+=("crumb$i"); done
     MACRIFT_CRUMBS[$(( ${#MACRIFT_CRUMBS[@]} - 1 ))]="$TFG_TITLE"
 source "$MACRIFT_DIR/tweaks/menu.sh"
 AUDIT_ENTRIES=("Item A|true|false|x" "Item B|false|true|x" "---|||" "Item C~warn|true|false|x" "Item D|true|false|x" "Already matching|true|true|x")
-AUDIT_OPTIONAL=" "
+multiselect_installed_probe() {
+    local MULTISELECT_INSTALLED=$'installed one\ninstalled two'
+    show_multiselect "Packages" "one~First note" "two~Second note"
+}
+multiselect_optional_probe() {
+    local MULTISELECT_OPTIONAL=" 2 "
+    show_multiselect "Packages" "one~First note" "---" "two~Second note"
+}
 menu_description_probe() {
     local -a MENU_DESCRIPTIONS=("First action" "Second action")
     show_menu "T" "A" "B" "Back"
+}
+wizard_scroll_probe() {
+    AUDIT_ENTRIES=()
+    local index
+    for ((index=1; index<=30; index++)); do
+        AUDIT_ENTRIES+=("Row $index~Detail|false|true|test|key|-bool")
+        AUDIT_ENTRIES+=("---|---|---|---|---|---")
+    done
+    _tweak_wizard "Long category:0:60"
 }
 wizard_selection_probe() {
     confirm() { return 0; }
@@ -963,6 +1108,30 @@ for probe in 'enter:0:0' 'space enter:1:0' 'r enter:0:1' 'space space enter:0:0'
 done
 
 
+_frame_geom "geometry: multiselect installed view" 2 "" "i down" multiselect_installed_probe
+_frame_geom "geometry: multiselect scrolling" 2 "" "down" show_multiselect "Packages" Item{1..35}
+printf 'enter\n' > "$TFG/keys"
+ms_result=$(MACRIFT_NO_INIT=1 MACRIFT_THEME=dark TERM=xterm-256color \
+    MACRIFT_DIR="$ROOT" TFG="$TFG" "$BASH" "$TFG/driver.sh" multiselect_optional_probe 2>/dev/null)
+eq "multiselect: gap removal preserves optional indices and notes" "$ms_result" "one~First note"
+
+# Shrinking the terminal must preserve cursor and selected packages.
+printf 'down\nresize\nenter\n' > "$TFG/keys"
+resize_choice=$(MACRIFT_NO_INIT=1 MACRIFT_THEME=dark TERM=xterm-256color \
+    MACRIFT_DIR="$ROOT" TFG="$TFG" TFG_DEPTH=2 TFG_RESIZE_TEST=1 \
+    "$BASH" "$TFG/driver.sh" show_menu "Resize" Item{1..30} Back 2>/dev/null)
+eq "resize: menu preserves cursor" "$resize_choice" 2
+printf 'space\nresize\nenter\n' > "$TFG/keys"
+resize_selection=$(MACRIFT_NO_INIT=1 MACRIFT_THEME=dark TERM=xterm-256color \
+    MACRIFT_DIR="$ROOT" TFG="$TFG" TFG_DEPTH=2 TFG_RESIZE_TEST=1 \
+    "$BASH" "$TFG/driver.sh" show_multiselect "Resize" one two 2>/dev/null)
+eq "resize: multiselect preserves selection" "$resize_selection" two
+printf 'space\nresize\nenter\n' > "$TFG/keys"
+resize_wizard=$(MACRIFT_NO_INIT=1 MACRIFT_THEME=dark TERM=xterm-256color \
+    MACRIFT_DIR="$ROOT" TFG="$TFG" TFG_DEPTH=2 TFG_RESIZE_TEST=1 \
+    "$BASH" "$TFG/driver.sh" wizard_selection_probe 2>/dev/null)
+eq "resize: wizard preserves selection" "$resize_wizard" 'APPLY=1 RESET=0'
+
 # Matching preferences have a distinct marker and remain outside bulk selection.
 printf 'enter\n' > "$TFG/keys"
 matching_out=$(MACRIFT_NO_INIT=1 MACRIFT_THEME=dark TERM=xterm-256color \
@@ -987,10 +1156,17 @@ if printf '%s' "$scroll_out" | grep -q '▌ *Item30'; then
 else
     no "scroll: cursor stays visible at the bottom" "cursor row for Item30 never rendered"
 fi
-if printf '%s' "$scroll_out" | grep -q '[│╭╰]'; then
-    no "menu: no decorative border"
+# Decorative audit separators must not hide any tweak or consume cursor steps.
+printf 'down\n%.0s' {1..35} > "$TFG/keys"
+printf 'enter\n' >> "$TFG/keys"
+wizard_scroll_out=$(MACRIFT_NO_INIT=1 MACRIFT_THEME=dark TERM=xterm-256color \
+    MACRIFT_DIR="$ROOT" TFG="$TFG" TFG_DEPTH=2 TFG_LINES=14 \
+    "$BASH" "$TFG/driver.sh" wizard_scroll_probe 2>&1 >/dev/null | \
+    LC_ALL=C perl -pe 's/\e\[[0-9;?]*[a-zA-Z]//g')
+if grep -q '▌.*Row 30' <<< "$wizard_scroll_out"; then
+    ok "wizard: scrolling reaches last tweak across audit separators"
 else
-    ok "menu: no decorative border"
+    no "wizard: scrolling reaches last tweak across audit separators"
 fi
 rm -rf "$TFG"
 

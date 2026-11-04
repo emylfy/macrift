@@ -10,7 +10,14 @@ dock_layout_menu() {
         clear
 
         local choice
-        choice=$(show_menu "Dock Layout" \
+        local -a descriptions=(
+            ""
+            ""
+            "Remove pinned apps; running apps remain visible."
+            "Insert an empty space between Dock icons."
+            "Discard the custom layout and restore the default Dock."
+        )
+        choice=$(_menu_with_descriptions "Dock Layout" descriptions \
             "Save layout" \
             "Restore layout" \
             "---" \

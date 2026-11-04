@@ -561,7 +561,7 @@ fastfetch_gallery() {
     if [[ -f "$config_target" ]]; then
         labels+=("Current (installed)"); kinds+=("current")
     fi
-    labels+=("macrift · cat");  kinds+=("macrift")
+    labels+=("macrift");        kinds+=("macrift")
     labels+=("Neofetch");       kinds+=("preset:neofetch")
     labels+=("Compact");        kinds+=("preset:examples/13")
     labels+=("Arrows");         kinds+=("preset:examples/7")
@@ -600,6 +600,7 @@ fastfetch_gallery() {
 
         # Logo swap on everything but the installed config.
         local logo_editable=false logo_tmp="" logo_name="${ff_logos[$logo_idx]}"
+        local preview_status="installed"
         if [[ "$kind" != "current" ]]; then
             logo_editable=true
             local logo_disp="$logo_name"
@@ -611,10 +612,11 @@ fastfetch_gallery() {
                     && { _rc="$logo_tmp"; _rl="-"; }
             fi
             label="$label · logo: $logo_disp"
+            preview_status="logo: $logo_disp"
         fi
 
         printf '\n  %bfastfetch%b  %b%d/%d · %s%b\n' \
-            "${BOLD}${ICE}" "$RESET" "$DIM" "$((sel + 1))" "$total" "$label" "$RESET"
+            "${BOLD}${ICE}" "$RESET" "$DIM" "$((sel + 1))" "$total" "$preview_status" "$RESET"
         printf '  %b%s%b\n' "$GRAY" "$rule" "$RESET"
         if [[ -f "$_rc" ]]; then
             _fastfetch_render "$_rc" "$_rl"
@@ -622,10 +624,14 @@ fastfetch_gallery() {
             printf '\n  %b!%b  preset file not found — %s\n' "$YELLOW" "$RESET" "$_rc"
         fi
         printf '\n  %b%s%b\n' "$GRAY" "$rule" "$RESET"
-        local lhint=""
-        $logo_editable && lhint=$(printf '   %bl%b logo' "$BOLD" "$RESET")
-        printf '  %b←→%b browse%s   %bc%b compare   %b↵%b apply   %bq%b back\n' \
-            "$BOLD" "$RESET" "$lhint" "$BOLD" "$RESET" "$BOLD" "$RESET" "$BOLD" "$RESET"
+        printf '  %b←→%b %bbrowse%b' "$BOLD" "$RESET" "$DIM" "$RESET"
+        if $logo_editable; then
+            printf '   %bl%b %blogo%b' "$BOLD" "$RESET" "$DIM" "$RESET"
+        fi
+        printf '   %bc%b %bcompare%b   %b↵%b %bapply%b   %bq%b %bback%b\n' \
+            "$BOLD" "$RESET" "$DIM" "$RESET" \
+            "$BOLD" "$RESET" "$DIM" "$RESET" \
+            "$BOLD" "$RESET" "$DIM" "$RESET"
 
         case "$(_read_key)" in
             up|left)      sel=$(( (sel - 1 + total) % total )) ;;

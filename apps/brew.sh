@@ -239,6 +239,46 @@ _collect_casks() {
     done
 }
 
+# Review only the search shortlist. No package installation occurs here.
+_review_search_packages() {
+    SEARCH_REVIEW_LINES=()
+    local -a review_labels=() review_lines=()
+    local pick i
+    while IFS= read -r pick; do
+        for ((i=0; i<${#fzf_lines[@]}; i++)); do
+            if [[ "${fzf_lines[$i]}" == "$pick" ]]; then
+                review_labels+=("$pick"); review_lines+=("${brew_lines[$i]}")
+                break
+            fi
+        done
+    done <<< "$selected"
+    (( ${#review_labels[@]} > 0 )) || return 0
+    crumb_push "Review packages"
+    local optional="" reviewed choice
+    while true; do
+        clear
+        reviewed=$(MULTISELECT_OPTIONAL="$optional" show_multiselect "Review packages" "${review_labels[@]}")
+        if [[ -z "$reviewed" ]]; then break; fi
+        SEARCH_REVIEW_LINES=()
+        optional=" "
+        for ((i=0; i<${#review_labels[@]}; i++)); do
+            if grep -qxF -- "${review_labels[$i]}" <<< "$reviewed"; then
+                SEARCH_REVIEW_LINES+=("${review_lines[$i]}")
+            else optional+="$i "; fi
+        done
+        clear
+        choice=$(show_menu "Install ${#SEARCH_REVIEW_LINES[@]} packages?" \
+            "Install selected packages" "Change selection ›" "Cancel")
+        case "$choice" in
+            1) crumb_pop; return 0 ;;
+            2) SEARCH_REVIEW_LINES=(); continue ;;
+            *) break ;;
+        esac
+    done
+    SEARCH_REVIEW_LINES=()
+    crumb_pop
+}
+
 fzf_search_packages() {
     if ! command -v fzf &>/dev/null; then
         log_warn "fzf not found"
@@ -289,7 +329,7 @@ fzf_search_packages() {
     # fzf multi-select
     local selected
     selected=$(printf '%s\n' "${fzf_lines[@]}" | fzf --multi \
-        --header="tab select · enter install · esc cancel" \
+        --header="tab select · enter review · esc cancel" \
         --prompt="search: " \
         --height=~80% \
         --reverse \
@@ -297,18 +337,14 @@ fzf_search_packages() {
 
     [[ -z "$selected" ]] && return
 
-    # Build temp Brewfile from selected
+    local -a SEARCH_REVIEW_LINES=()
+    _review_search_packages
+    (( ${#SEARCH_REVIEW_LINES[@]} > 0 )) || return 0
+
+    # Only the reviewed and confirmed subset reaches the installer.
     local tmp
     tmp=$(mktemp /tmp/macrift_fzf_XXXXXX)
-
-    while IFS= read -r pick; do
-        for ((i=0; i<${#fzf_lines[@]}; i++)); do
-            if [[ "${fzf_lines[$i]}" == "$pick" ]]; then
-                echo "${brew_lines[$i]}" >> "$tmp"
-                break
-            fi
-        done
-    done <<< "$selected"
+    printf '%s\n' "${SEARCH_REVIEW_LINES[@]}" > "$tmp"
 
     if [[ ! -s "$tmp" ]]; then
         rm -f "$tmp"
@@ -347,26 +383,26 @@ brew_menu() {
 
         local choice
         choice=$(show_menu "Homebrew" \
-            "Search packages" \
+            "Search packages ›" \
             "---" \
-            "Dev Tools" \
-            "Dev Apps" \
-            "Utilities" \
-            "Browsers" \
+            "Command Line ›" \
+            "Developer Apps ›" \
+            "Utilities ›" \
+            "Browsers ›" \
             "---" \
-            "Communication" \
-            "Media" \
-            "Games" \
-            "Fonts (Nerd Fonts)" \
+            "Communication ›" \
+            "Media ›" \
+            "Games ›" \
+            "Fonts (Nerd Fonts) ›" \
             "---" \
-            "Install all bundles" \
+            "Browse all packages ›" \
             "Backup & restore ›" \
             "Back")
 
         case "$choice" in
             1) fzf_search_packages ;;
-            2) install_bundle "Brewfile.dev" "Dev Tools" ;;
-            3) install_bundle "Brewfile.apps" "Dev Apps" ;;
+            2) install_bundle "Brewfile.dev" "Command Line" ;;
+            3) install_bundle "Brewfile.apps" "Developer Apps" ;;
             4) install_bundle "Brewfile.utils" "Utilities" ;;
             5) install_bundle "Brewfile.browsers" "Browsers" ;;
             6) install_bundle "Brewfile.comm" "Communication" ;;
@@ -614,8 +650,8 @@ install_bundle() {
 
 _bundle_label() {
     case "$1" in
-        Brewfile.dev)      echo "Dev Tools" ;;
-        Brewfile.apps)     echo "Dev Apps" ;;
+        Brewfile.dev)      echo "Command Line" ;;
+        Brewfile.apps)     echo "Developer Apps" ;;
         Brewfile.utils)    echo "Utilities" ;;
         Brewfile.browsers) echo "Browsers" ;;
         Brewfile.comm)     echo "Communication" ;;
@@ -693,8 +729,8 @@ install_all_bundles() {
         return
     fi
 
-    local ms_title="All Bundles"
-    [[ $installed_count -gt 0 ]] && ms_title="All Bundles · $installed_count installed"
+    local ms_title="All Packages"
+    [[ $installed_count -gt 0 ]] && ms_title="All Packages · $installed_count installed"
 
     MULTISELECT_OPTIONAL=""
     for ((i=0; i<${#all_optional[@]}; i++)); do

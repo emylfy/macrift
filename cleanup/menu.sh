@@ -15,6 +15,11 @@ cleanup_menu() {
             "Deep Clean (Mole)"
         )
 
+        local -a descriptions=(
+            "Remove Homebrew caches and unused package dependencies."
+            "Open Mole for system cleanup; install it if missing."
+        )
+
         # Plugins targeting menu.parent=cleanup append below the built-ins.
         local _nb; _nb=$(_menu_selectable_count items)
         local -a _pf=()
@@ -22,7 +27,7 @@ cleanup_menu() {
         items+=("Back")
 
         local choice
-        choice=$(show_menu "Cleanup" "${items[@]}")
+        choice=$(_menu_with_descriptions "Cleanup" descriptions "${items[@]}")
 
         if (( choice > _nb )); then
             "${_pf[$((choice - _nb - 1))]}" || true

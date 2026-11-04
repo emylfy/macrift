@@ -1,27 +1,6 @@
 #!/usr/bin/env bash
 # macrift — Profile save/restore
 
-profile_menu() {
-    crumb_push "Profile"
-    while true; do
-        clear
-
-        local choice
-        choice=$(show_menu "Profile" \
-            "Save setup" \
-            "Restore setup" \
-            "Back")
-
-        case "$choice" in
-            1) save_profile ;;
-            2) restore_profile ;;
-            0) break ;;
-            *) ;;
-        esac
-    done
-    crumb_pop
-}
-
 # Save profile to chosen location
 save_profile() {
     clear

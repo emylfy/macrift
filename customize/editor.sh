@@ -5,30 +5,53 @@ editor_menu() {
     if ! check_homebrew; then wait_enter; return; fi
     crumb_push "Code Editor"
 
-    # VS Code family first, then Zed (separate settings format)
-    local family=("VSCode" "Cursor" "Windsurf" "VSCodium")
+    local editors=("VSCode" "Cursor" "Windsurf" "VSCodium" "Zed")
+    # A newly opened picker starts at the first installed editor, not an old row
+    # number whose meaning may have changed after an installation.
+    _menu_pos_set editor-picker 0
 
     while true; do
         clear
-
-        # Show every editor; ones not installed render dim (US-byte marker) but
-        # stay selectable — picking one still offers to install it via Homebrew.
-        local menu=() pick=() e label
-        for e in "${family[@]}"; do
-            # "VSCode" stays the internal key (case labels below); display differs
-            label="$e"; [[ "$e" == "VSCode" ]] && label="VS Code"
-            _editor_installed "$e" || label+=$'\x1f'
-            menu+=("$label"); pick+=("$e")
+        local -a installed=() available=() menu=() pick=()
+        local editor label group cli
+        local extensions_available=false
+        for editor in "${editors[@]}"; do
+            if _editor_installed "$editor"; then
+                installed+=("$editor")
+                cli=$(_editor_cli "$editor")
+                if [[ -n "$cli" ]] && command -v "$cli" >/dev/null 2>&1; then
+                    extensions_available=true
+                fi
+            else
+                available+=("$editor")
+            fi
         done
-        menu+=("---")
-        menu+=("Install extensions"); pick+=("__install__")
-        menu+=("---")
-        label="Zed"; _editor_installed "Zed" || label+=$'\x1f'
-        menu+=("$label"); pick+=("Zed")
+
+        for group in installed available; do
+            local -n group_editors="$group"
+            (( ${#group_editors[@]} > 0 )) || continue
+            if [[ "$group" == installed ]]; then
+                menu+=("## Installed")
+            else
+                (( ${#menu[@]} > 0 )) && menu+=("---")
+                menu+=("## Available to install")
+            fi
+            for editor in "${group_editors[@]}"; do
+                label="$editor"
+                [[ "$editor" == VSCode ]] && label="VS Code"
+                [[ "$group" == available ]] && label+=$'\x1f'
+                menu+=("$label")
+                pick+=("$editor")
+            done
+        done
+        if $extensions_available; then
+            menu+=("---" "Install extensions")
+            pick+=("__install__")
+        fi
         menu+=("Back")
 
         local choice
-        choice=$(show_menu "Code Editor"$'\x1f'"dim = not installed (picking one offers to install it)" "${menu[@]}")
+        choice=$(MENU_ID=editor-picker show_menu "Code Editor" "${menu[@]}")
         [[ -z "$choice" || "$choice" == "0" ]] && break
 
         local sel="${pick[$((choice - 1))]:-}"

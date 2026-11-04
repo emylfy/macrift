@@ -964,15 +964,15 @@ _plugin_add_menu() {
         local -A installed=()
         _plugin_installed_set installed
 
-        local -a items=() actions=()
+        local -a items=() actions=() descriptions=()
 
         # Catalog — direct install rows for everything not already installed.
-        local -a cat_names=() cat_srcs=()
+        local -a cat_names=() cat_srcs=() cat_notes=()
         local name src desc
         while IFS=$'\t' read -r name src desc; do
             [[ -n "$name" ]] || continue
             [[ -n "${installed[$name]+x}" ]] && continue
-            cat_names+=("$name"); cat_srcs+=("$src")
+            cat_names+=("$name"); cat_srcs+=("$src"); cat_notes+=("$desc")
         done < <(_plugin_catalog_entries)
         if (( ${#cat_names[@]} > 0 )); then
             items+=("## Recommended")
@@ -980,6 +980,7 @@ _plugin_add_menu() {
             for k in "${!cat_names[@]}"; do
                 items+=("${cat_names[$k]}")
                 actions+=("install:${cat_srcs[$k]}")
+                descriptions+=("${cat_notes[$k]}")
             done
         fi
 
@@ -988,10 +989,11 @@ _plugin_add_menu() {
         (( ${#items[@]} > 0 )) && items+=("---")
         items+=("## Your repository" "Add from repository URL or local path…")
         actions+=(manual)
+        descriptions+=("")
         items+=("Back")
 
         local choice
-        choice=$(show_menu "Add plugin" "${items[@]}")
+        choice=$(_menu_with_descriptions "Add plugin" descriptions "${items[@]}")
         [[ "$choice" == "0" ]] && break
         local action="${actions[$((choice - 1))]:-}"
         # On a successful install, leave the Add screen so the user lands back on
@@ -1069,23 +1071,30 @@ plugins_menu() {
             names+=("$nm")
         done < <(_plugin_discover)
 
-        local -a items=() actions=()
+        local -a items=() actions=() descriptions=()
         if (( ${#names[@]} > 0 )); then
             items+=("## Installed")
             for nm in "${names[@]}"; do
                 items+=("$nm ›")
                 actions+=("one:$nm")
+                descriptions+=("")
             done
             items+=("---")
         fi
         items+=("Add plugin ›" "Update installed plugins" "Restore saved plugin list" "Create a plugin (template) ↗")
         actions+=(add updateall restore browse)
+        descriptions+=(
+            ""
+            ""
+            "Reinstall missing plugins from the saved lockfile."
+            "Open the repository template for writing your own plugin."
+        )
         items+=("Back")
 
         local pm_title="Plugins"
         (( ${#names[@]} == 0 )) && pm_title="Plugins"$'\x1f'"No plugins installed yet"
         local choice
-        choice=$(show_menu "$pm_title" "${items[@]}")
+        choice=$(_menu_with_descriptions "$pm_title" descriptions "${items[@]}")
         [[ "$choice" == "0" ]] && break
 
         local action="${actions[$((choice - 1))]:-}"

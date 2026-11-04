@@ -9,7 +9,13 @@ snapshots_menu() {
     while true; do
         clear
         local choice
-        choice=$(show_menu "Import / Export Setup"$'\x1f'"Save a setup or review one before applying" \
+        local -a descriptions=(
+            "Save current macrift settings and installed packages."
+            "Review a saved JSON setup before applying it."
+            "Include dotfiles and application configuration files."
+            "Choose which parts of a saved config bundle to restore."
+        )
+        choice=$(_menu_with_descriptions "Import / Export Setup" descriptions \
             "Export settings & packages (JSON)" \
             "Import settings & packages (JSON)" \
             "Export setup with config files" \
@@ -31,7 +37,11 @@ undo_menu() {
     while true; do
         clear
         local choice
-        choice=$(show_menu "Undo Changes"$'\x1f'"Only journaled changes can be undone" \
+        local -a descriptions=(
+            "Revert changes recorded in a macrift session."
+            "Compare current values with macrift's recorded changes."
+        )
+        choice=$(_menu_with_descriptions "Undo Changes" descriptions \
             "Undo a previous session" \
             "Check changes since macrift applied them" \
             "Back")

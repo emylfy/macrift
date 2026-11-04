@@ -96,7 +96,7 @@ rely on macrift's internal state.
 | ----------------------------------- | --------------------------------------------------------------------------------- |
 | `show_menu <title> <items…>`        | Single-select. Returns the 1-based ordinal of the selected item; `0` for Back.    |
 | `show_multiselect <title> <items…>` | Multi-select with spacebar. Prints selected items, newline-separated.             |
-| `show_info_box <title> <line…>`     | Render a boxed, read-only info panel.                                             |
+| `show_info_box <title> <line…>`     | Render a read-only information panel.                                             |
 | `confirm <prompt> [default]`        | y/n prompt. Returns 0 for yes, 1 for no. `default` is `"y"` or `"n"`.             |
 | `wait_enter`                        | "Press enter to continue" pause.                                                  |
 | `run_with_spinner <msg> <cmd…>`     | Run a command while showing a spinner; surfaces its output only on non-zero exit. |

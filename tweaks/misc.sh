@@ -2,7 +2,7 @@
 # macrift — Misc system tweaks
 
 misc_tweaks() {
-    audit_default_optional "com.apple.LaunchServices" "LSQuarantine" "-bool" "false" "App quarantine dialog~Also disables Gatekeeper checks for new downloads"
+    audit_default "com.apple.LaunchServices" "LSQuarantine" "-bool" "false" "App quarantine dialog~Also disables Gatekeeper checks for new downloads"
 
     audit_sep
 

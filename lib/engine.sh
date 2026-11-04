@@ -12,7 +12,6 @@ declare -a AUDIT_ENTRIES=()
 
 audit_reset() {
     AUDIT_ENTRIES=()
-    AUDIT_OPTIONAL=" "
 }
 
 audit_sep() {
@@ -39,17 +38,6 @@ audit_default() {
 
     AUDIT_ENTRIES+=("${label}|${current}|${new_value}|${domain}|${key}|${type}")
 }
-
-# Parallel set of AUDIT_ENTRIES indices that should be unchecked by default in the wizard
-# (space-padded to allow substring lookup: " 3 7 12 ")
-AUDIT_OPTIONAL=" "
-
-# Same as audit_default but marks the entry as opt-in (default unchecked in wizard)
-audit_default_optional() {
-    audit_default "$@"
-    AUDIT_OPTIONAL+="$((${#AUDIT_ENTRIES[@]} - 1)) "
-}
-
 
 # Show audit table and ask for confirmation
 show_audit_table() {

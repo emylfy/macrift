@@ -74,22 +74,15 @@ _tweak_wizard() {
         local sel_off="${cat_sel_offsets[$cat_idx]}"
         local sel_cnt="${cat_sel_counts[$cat_idx]}"
 
-        # Render units: one per entry ("---" separators are height-1, entries
-        # with a ~warning are height-2). Drives both frame height and the
-        # viewport — tall categories (Finder is 25 body lines) must scroll or
-        # the \033[NA reposition desyncs and smears frames.
-        local units=() unit_h=() sel_unit=() body_h=0
+        # Every visible tweak occupies one row. Audit separators are not drawn.
+        local units=()
         for ((i=cstart; i<cend; i++)); do
             [[ -z "${AUDIT_ENTRIES[$i]+x}" ]] && continue
             IFS='|' read -r label rest <<< "${AUDIT_ENTRIES[$i]}"
-            if [[ "$label" == "---" ]]; then
-                continue
-            fi
-            local uh=1
-            sel_unit+=("${#units[@]}")
-            units+=("$i"); unit_h+=("$uh"); body_h=$(( body_h + uh ))
+            [[ "$label" == '---' ]] && continue
+            units+=("$i")
         done
-        local unit_count=${#units[@]}
+        local unit_count=${#units[@]} body_h=${#units[@]}
         # Keep values near the category's labels instead of the terminal edge.
         local label_width=0 value_width=7 category_label category_current category_value category_rest
         for i in "${units[@]}"; do
@@ -115,6 +108,12 @@ _tweak_wizard() {
         local body_render_h=$view_h
         $w_scroll && body_render_h=$(( body_render_h + 2 ))
         local total_lines=$(( 1 + 1 + 1 + body_render_h + 1 + 2 ))
+        local cols; cols=$(tput cols 2>/dev/null || echo 80)
+        local -a display_values=()
+        for i in "${units[@]}"; do
+            IFS='|' read -r label current new_val rest <<< "${AUDIT_ENTRIES[$i]}"
+            display_values[$i]=$(_friendly_val "$new_val")
+        done
         local first_draw=true
 
         while true; do
@@ -133,30 +132,17 @@ _tweak_wizard() {
                 "${BOLD}${ICE}" "$cname" "$R" "$DIM" "$((cat_idx + 1))" "$cat_count" "$R" >&2
             # The gap line doubles as the category subtitle slot
             if [[ -n "$csub" ]]; then
-                printf '  %b%s%b\033[K\n' "$DIM" "$csub" "$R" >&2
+                _ui_hint "$csub" "$cols"
             else
                 printf '\033[K\n' >&2
             fi
 
-            # Adjust viewport so the cursor's unit is fully visible
+            # A row index is also its selectable index; keep the cursor visible.
             if $w_scroll; then
-                local cu="${sel_unit[$cursor]}"
-                if [[ $cu -lt $wvp ]]; then
-                    wvp=$cu
-                    # Pull a directly preceding separator into view
-                    [[ $wvp -gt 0 && "${units[$((wvp-1))]}" == "sep" ]] && wvp=$(( wvp - 1 ))
+                if (( cursor < wvp )); then wvp=$cursor; fi
+                if (( cursor >= wvp + view_h )); then
+                    wvp=$((cursor - view_h + 1))
                 fi
-                local _h _u _ok
-                while true; do
-                    _h=0; _ok=false
-                    for ((_u=wvp; _u<unit_count; _u++)); do
-                        _h=$(( _h + ${unit_h[$_u]} ))
-                        [[ $_h -gt $view_h ]] && break
-                        [[ $_u -eq $cu ]] && { _ok=true; break; }
-                    done
-                    $_ok && break
-                    wvp=$(( wvp + 1 ))
-                done
             fi
 
             # Scroll-up indicator (slot reserved whenever scrolling)
@@ -169,33 +155,14 @@ _tweak_wizard() {
             fi
 
             # Render entries
-            local si=0 drawn=0 u
-            for ((u=0; u<unit_count; u++)); do
-                if $w_scroll && [[ $u -lt $wvp ]]; then
-                    # Off-screen above — still advances the selectable index
-                    [[ "${units[$u]}" != "sep" ]] && si=$(( si + 1 ))
-                    continue
-                fi
-                if $w_scroll && [[ $(( drawn + ${unit_h[$u]} )) -gt $view_h ]]; then
-                    break
-                fi
-                if [[ "${units[$u]}" == "sep" ]]; then
-                    printf '\033[K\n' >&2
-                    drawn=$(( drawn + 1 ))
-                    continue
-                fi
+            local drawn=0 u
+            for ((u=wvp; u<unit_count && drawn<view_h; u++)); do
                 i=${units[$u]}
                 IFS='|' read -r label current new_val rest <<< "${AUDIT_ENTRIES[$i]}"
 
-                # Warning hint (label~hint format)
-                local warn=""
-                if [[ "$label" == *"~"* ]]; then
-                    warn="${label#*~}"; label="${label%%~*}"
-                fi
-
-                local fc fn
-                fc=$(_friendly_val "$current")
-                fn=$(_friendly_val "$new_val")
+                # Explanatory notes are available through ?, not repeated in rows.
+                label="${label%%~*}"
+                local fn="${display_values[$i]}"
                 local act="${action[i]}"
 
                 local marker="○" tone="$DIM" value="$fn"
@@ -207,7 +174,6 @@ _tweak_wizard() {
                     marker="✓"; tone="$GREEN"
                 fi
                 case "$value" in true) value="on" ;; false) value="off" ;; esac
-                local cols; cols=$(tput cols 2>/dev/null || echo 80)
                 [[ "$value" == "$HOME"/* ]] && value="~/${value#"$HOME"/}"
                 local width=$((label_width + 3 + value_width))
                 [[ $width -gt $((cols - 10)) ]] && width=$((cols - 10))
@@ -218,11 +184,10 @@ _tweak_wizard() {
                 local label_max=$((width - ${#value} - 2))
                 [[ ${#label} -gt $label_max ]] && label="${label:0:label_max-1}…"
                 local gap=$((width - ${#label} - ${#value}))
-                local lead="    "; [[ $si -eq $cursor ]] && lead=" $BAR  "
+                local lead="    "; [[ $u -eq $cursor ]] && lead=" $BAR  "
                 printf '%b%b%s%b %s%*s%b%s%b\033[K\n' \
                     "$lead" "$tone" "$marker" "$R" "$label" "$gap" "" "$tone" "$value" "$R" >&2
-                si=$(( si + 1 ))
-                drawn=$(( drawn + ${unit_h[$u]} ))
+                drawn=$((drawn + 1))
             done
 
             # Pad to constant height, then scroll-down indicator
@@ -254,16 +219,19 @@ _tweak_wizard() {
                 [[ "${action[$si_idx]}" == "2" ]] && total_reset=$((total_reset + 1))
             done
             local count_str="Selected: $((total_apply + total_reset))"
-            printf '  %b%s%b\033[K\n' "$DIM" "$hint  $navigation" "$R" >&2
-            printf '  %b%s · %s%b\033[K\n' "$DIM" "$count_str" "$back_hint" "$R" >&2
+            _ui_hint "$hint  $navigation" "$cols"
+            _ui_hint "$count_str · $back_hint" "$cols"
             printf "\033[?2026l" >&2
 
             # --- Input ---
             local key
-            key=$(_read_key)
+            if ! _read_key key; then
+                _ui_end; TWEAK_SELECTION=(); TWEAK_RESETS=(); return 1
+            fi
             case "$key" in
-                up|k)   [[ $cursor -gt 0 ]] && cursor=$(( cursor - 1 )) ;;
-                down|j) [[ $cursor -lt $(( sel_cnt - 1 )) ]] && cursor=$(( cursor + 1 )) ;;
+                resize) cursors[cat_idx]=$cursor; clear; break ;;
+                up|k)   [[ $cursor -gt 0 ]] && cursor=$(( cursor - ${MACRIFT_SCROLL_STEPS:-1} )); [[ $cursor -lt 0 ]] && cursor=0 ;;
+                down|j) [[ $cursor -lt $(( sel_cnt - 1 )) ]] && cursor=$(( cursor + ${MACRIFT_SCROLL_STEPS:-1} )); [[ $cursor -ge $sel_cnt ]] && cursor=$((sel_cnt - 1)) ;;
                 right|enter)
                     cursors[cat_idx]=$cursor
                     if [[ $cat_idx -lt $(( cat_count - 1 )) ]]; then
@@ -566,11 +534,11 @@ tweaks_menu() {
 
         local spotlight_description="Free up Command-Space for another launcher."
         $spotlight_off && spotlight_description="Restore Command-Space to open Spotlight."
-        local -a MENU_DESCRIPTIONS=(
-            "Review system settings and choose changes to apply."
-            "Open Hot Corners in System Settings."
+        local -a descriptions=(
+            ""
+            ""
             "$spotlight_description"
-            "Manage temporal dithering on Apple Silicon displays."
+            "Disable GPU temporal dithering on Apple Silicon."
             "Set up instant workspace switching with Ctrl-Left/Right."
             "Set up keyboard layout switching with the Fn key."
         )
@@ -582,7 +550,7 @@ tweaks_menu() {
         items+=("Back")
 
         local choice
-        choice=$(show_menu "Mac Settings" "${items[@]}")
+        choice=$(_menu_with_descriptions "Mac Settings" descriptions "${items[@]}")
 
         if (( choice > _nb )); then
             "${_pf[$((choice - _nb - 1))]}" || true

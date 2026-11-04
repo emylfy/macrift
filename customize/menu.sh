@@ -25,19 +25,17 @@ customize_menu() {
             "television ›"
         )
         $is_tahoe || items+=("Launchpad ›")
-        # Descriptions follow selectable items; plugin entries fall back to blank.
-        local -a MENU_DESCRIPTIONS=(
-            "Choose and configure your terminal application."
-            "Configure your shell, prompt and command-line tools."
-            "Set up system information shown in the terminal."
-            "Choose and configure your code editor."
-            "Arrange the applications pinned to your Dock."
-            "Configure AeroSpace window management."
-            "Configure tmux terminal sessions and panes."
-            "Configure the television terminal picker."
+        local -a descriptions=(
+            ""
+            "Zsh plugins, prompt, themes and shell configuration."
+            "System information displayed in your terminal."
+            ""
+            ""
+            "Tiling window manager with keyboard-driven layouts."
+            "Persistent terminal sessions with windows and panes."
+            "Fuzzy finder for files and command-line data."
         )
-        $is_tahoe || MENU_DESCRIPTIONS+=("Configure Launchpad.")
-
+        $is_tahoe || descriptions+=("")
 
         # Plugins targeting menu.parent=customize append below the built-ins.
         local _nb; _nb=$(_menu_selectable_count items)
@@ -46,7 +44,7 @@ customize_menu() {
         items+=("Back")
 
         local choice
-        choice=$(show_menu "Appearance & Terminal" "${items[@]}")
+        choice=$(_menu_with_descriptions "Appearance & Terminal" descriptions "${items[@]}")
 
         if (( choice > _nb )); then
             "${_pf[$((choice - _nb - 1))]}" || true

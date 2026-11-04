@@ -20,6 +20,19 @@ security_menu() {
         local items=("Security Status" "$gk_label" "Privacy Shortcuts ›" "Hostname ↗" "DNS ›" "Update Control ›" "Unquarantine App")
         [[ -d "/Applications/Microsoft Defender Shim.app" ]] && items+=("Remove Microsoft Defender")
 
+        local gatekeeper_description="Change macOS app assessment checks."
+        [[ "$gk_label" == "Disable Gatekeeper" ]] && gatekeeper_description="Disable macOS checks on downloaded applications."
+        [[ "$gk_label" == "Enable Gatekeeper" ]] && gatekeeper_description="Restore macOS checks on downloaded applications."
+        local -a descriptions=(
+            ""
+            "$gatekeeper_description"
+            "Open macOS permission pages; grant access there."
+            ""
+            "Compare providers or change your connection's DNS servers."
+            "Defer major macOS upgrades using a configuration profile."
+            "Remove the quarantine attribute from a selected app."
+        )
+
         # Plugins targeting menu.parent=security append below the built-ins.
         local _nb; _nb=$(_menu_selectable_count items)
         local -a _pf=()
@@ -27,7 +40,7 @@ security_menu() {
         items+=("Back")
 
         local choice
-        choice=$(show_menu "Security & Privacy" "${items[@]}")
+        choice=$(_menu_with_descriptions "Security & Privacy" descriptions "${items[@]}")
 
         if (( choice > _nb )); then
             "${_pf[$((choice - _nb - 1))]}" || true
@@ -591,7 +604,12 @@ update_control_menu() {
         clear
 
         local choice
-        choice=$(show_menu "Update Control" \
+        local -a descriptions=(
+            ""
+            "Install a profile that postpones major macOS upgrades."
+            "Remove macrift's update deferral profile."
+        )
+        choice=$(_menu_with_descriptions "Update Control" descriptions \
             "Status" \
             "Defer Updates" \
             "Remove Deferral" \

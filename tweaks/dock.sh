@@ -2,8 +2,8 @@
 # macrift — Dock tweaks
 
 dock_tweaks() {
-    audit_default_optional "com.apple.dock" "autohide-delay" "-float" "0" "Autohide delay"
-    audit_default_optional "com.apple.dock" "autohide-time-modifier" "-float" "0.3" "Animation speed"
+    audit_default "com.apple.dock" "autohide-delay" "-float" "0" "Autohide delay"
+    audit_default "com.apple.dock" "autohide-time-modifier" "-float" "0.3" "Animation speed"
 
     audit_sep
 
