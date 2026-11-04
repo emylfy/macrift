@@ -19,7 +19,6 @@ finder_tweaks() {
     audit_sep
 
     audit_default "com.apple.finder" "FXEnableExtensionChangeWarning" "-bool" "false" "Extension change warn"
-    audit_default "com.apple.finder" "DisableAllAnimations" "-bool" "true" "Disable animations"
     audit_default "com.apple.finder" "QuitMenuItem" "-bool" "true" "Quit Finder menu"
     audit_default "com.apple.finder" "WarnOnEmptyTrash" "-bool" "false" "Empty Trash warning"
     audit_default "com.apple.finder" "FinderSounds" "-bool" "false" "Disable Finder sounds"

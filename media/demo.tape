@@ -1,102 +1,77 @@
-# media/demo.tape — reproducible source for media/demo.gif (the README hero).
-#
-# "Slideshow" tour: show the main menu once, then each section's submenu back to
-# back. The transitions (back to main, move, enter) run inside Hide blocks, so
-# the main menu never flickers between sections. Browse only — it just opens each
-# submenu and backs out, never selects a leaf action, so nothing is applied.
-#
-# Render:
-#   brew install vhs          # pulls ttyd; ffmpeg already required by vhs
-#   vhs media/demo.tape       # writes media/demo.gif
+# README overview: main menu, Mac Settings, Homebrew, Security & Privacy, Plugins.
+# Run from the repository root: vhs media/demo.tape
+# Keep the original launch pacing. All navigation between sections is hidden.
+# No scrolling within screens; no settings are applied or packages installed.
 
 Output media/demo.gif
-
-# Rendered at 2x (FontSize/Width/Height/Padding all doubled vs the on-screen grid)
-# so the GIF stays crisp when GitHub scales it down via the README width.
 Set Shell "zsh"
 Set FontFamily "FiraCode Nerd Font"
 Set FontSize 40
-# GitHub Dark Dimmed (official Primer palette) — soft grey-blue, not pure black.
 Set Theme {"background":"#22272e","foreground":"#adbac7","cursor":"#539bf5","selection":"#2e3c51","black":"#545d68","red":"#f47067","green":"#57ab5a","yellow":"#c69026","blue":"#539bf5","magenta":"#b083f0","cyan":"#39c5cf","white":"#909dab","brightBlack":"#636e7b","brightRed":"#ff938a","brightGreen":"#6bc46d","brightYellow":"#daaa3f","brightBlue":"#6cb6ff","brightMagenta":"#dcbdfb","brightCyan":"#56d4dd","brightWhite":"#cdd9e5"}
 Set Width 980
 Set Height 1160
 Set Padding 40
 Set TypingSpeed 55ms
 
-# Hidden setup: keep `macrift` on PATH and skip the update check, then clear.
 Hide
-Type "export PATH=$HOME/.local/bin:$PATH; export MACRIFT_NO_UPDATE=true"
+Type "export MACRIFT_NO_UPDATE=true MACRIFT_THEME=dark; export MACRIFT_STATE_DIR=$(mktemp -d); export MACRIFT_PLUGINS_DIR=$MACRIFT_STATE_DIR/plugins"
+Enter
+Type 'alias macrift="$PWD/macrift.sh"'
 Enter
 Type "clear"
 Enter
 Show
 
+# Launch timing matches the original recording.
 Sleep 700ms
-
-# Launch — visible — and hold on the main menu once.
 Type "macrift"
 Sleep 400ms
 Enter
+Wait+Screen /Mac Settings/
 Sleep 2700ms
 
-# System Tweaks (enter hidden, show the submenu).
 Hide
 Enter
-Sleep 900ms
+Wait+Screen /Dock, Finder & Input/
 Show
 Sleep 1900ms
 
-# Apps & Packages (hop via main menu, hidden).
+# Skip the intermediate Apps & Packages screen.
 Hide
 Left
-Sleep 450ms
+Wait+Screen /Import \/ Export Setup/
 Down
-Sleep 250ms
 Enter
-Sleep 900ms
+Wait+Screen /App Store/
+Enter
+Wait+Screen /Browse all packages/
 Show
 Sleep 1900ms
 
-# Customize
 Hide
 Left
-Sleep 450ms
-Down
-Sleep 250ms
+Wait+Screen /App Store/
+Left
+Wait+Screen /Import \/ Export Setup/
+Down 2
 Enter
-Sleep 900ms
+Wait+Screen /Security Status/
 Show
 Sleep 1900ms
 
-# Security & Privacy
 Hide
 Left
-Sleep 450ms
-Down
-Sleep 250ms
+Wait+Screen /Import \/ Export Setup/
+Down 2
 Enter
-Sleep 900ms
-Show
-Sleep 1900ms
-
-# Cleanup
-Hide
-Left
-Sleep 450ms
-Down
-Sleep 250ms
-Enter
-Sleep 900ms
-Show
-Sleep 1900ms
-
-# Manage Plugins (built-in — add / update / remove plugins)
-Hide
-Left
-Sleep 450ms
-Down
-Sleep 250ms
-Enter
-Sleep 900ms
+Wait+Screen /Add plugin/
 Show
 Sleep 2100ms
+
+Hide
+Left
+Down 4
+Enter
+Sleep 400ms
+Type 'rmdir "$MACRIFT_STATE_DIR"'
+Enter

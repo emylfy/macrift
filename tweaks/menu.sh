@@ -55,7 +55,7 @@ _tweak_wizard() {
 
     local cat_idx=0 wizard_done=false
     local R="${RESET}"
-    local BAR="${BOLD}${CYAN}▌${R}"   # same cursor bar as the box widgets
+    local BAR="${BOLD}${CYAN}▌${R}"
 
     _ui_start
 
@@ -128,7 +128,7 @@ _tweak_wizard() {
                 printf "\033[K\n" >&2
             fi
 
-            printf '  %b%s%b  %b%02d / %02d%b\033[K\n' \
+            printf '    %b%s%b  %b%02d / %02d%b\033[K\n' \
                 "${BOLD}${ICE}" "$cname" "$R" "$DIM" "$((cat_idx + 1))" "$cat_count" "$R" >&2
             # The gap line doubles as the category subtitle slot
             if [[ -n "$csub" ]]; then
@@ -184,7 +184,7 @@ _tweak_wizard() {
                 local label_max=$((width - ${#value} - 2))
                 [[ ${#label} -gt $label_max ]] && label="${label:0:label_max-1}…"
                 local gap=$((width - ${#label} - ${#value}))
-                local lead="    "; [[ $u -eq $cursor ]] && lead=" $BAR  "
+                local lead="     "; [[ $u -eq $cursor ]] && lead="   $BAR "
                 printf '%b%b%s%b %s%*s%b%s%b\033[K\n' \
                     "$lead" "$tone" "$marker" "$R" "$label" "$gap" "" "$tone" "$value" "$R" >&2
                 drawn=$((drawn + 1))
@@ -276,7 +276,7 @@ _tweak_wizard() {
                     IFS='|' read -r label current new_val domain key_name value_type sudo_flag <<< "${AUDIT_ENTRIES[$idx]}"
                     _ui_end
                     clear
-                    printf '\n  %b%s%b\n\n' "$BOLD" "${label%%~*}" "$R"
+                    printf '\n    %b%s%b\n\n' "${BOLD}${ICE}" "${label%%~*}" "$R"
                     local shown_current; shown_current=$(_friendly_val "$current")
                     [[ "$current" == default ]] && shown_current="No custom value (macOS default)"
                     if [[ "${has_diff[$idx]}" == 0 ]]; then

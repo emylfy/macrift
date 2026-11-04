@@ -138,7 +138,7 @@ Pair with the one-shot install above to inspect someone else's Mac without leavi
 
 ### ⚙️ System Tweaks
 
-Tweak wizard with per-item skip, apply, or reset to system default. Batch apply or pick individually.
+Choose tweaks individually or select all changes in a category. Nothing is selected by default.
 
 | Category         | What it does                                                                                                                                             |
 | :--------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -311,9 +311,9 @@ Organize Launchpad apps into folders by App Store category:
 </details>
 
 <details>
-<summary>📦 Profile Save & Restore</summary>
+<summary>📦 Import / Export Setup</summary>
 
-Save your entire environment to Desktop, Documents, or iCloud Drive. Restore on another Mac or after a clean install with multiselect.
+Save settings and packages as JSON, or export a setup with configuration files to Desktop, Documents, or iCloud Drive. Import a saved setup and choose what to restore.
 
 Includes: Brewfile, macOS defaults (Dock, Finder, Keyboard, Screenshots), dotfiles (.zshrc, Starship, FastFetch, Ghostty), editor settings (VSCode, Cursor, Zed), iTerm2 config, dock layout, and Raycast extensions.
 
@@ -328,28 +328,3 @@ Includes: Brewfile, macOS defaults (Dock, Finder, Keyboard, Screenshots), dotfil
 <sub>If this saved you time, a star helps others find it</sub>
 
 </div>
-
-### Interactive navigation
-
-- **Mac Settings** — review system tweaks. Every tweak starts unselected. Space selects a proposed value, R marks a reset,
-  and ? shows current/proposed values and the preference target. Reset removes the custom
-  value to use the macOS default. Reset is different from undoing a session.
-- **Apps & Packages**, **Appearance & Terminal**, **Security & Privacy**,
-  **Cleanup** — existing installers and configuration tools.
-- **Plugins** — installed plugins, recommended additions, repository URL/local
-  path import, updates, saved plugin-list restoration and the authoring template.
-- **Import / Export Setup** — export settings/packages as JSON, import a JSON
-  file from any path, or export/import a profile bundle with configuration files.
-  Existing snapshot filenames and CLI commands remain supported. These exports
-  are not a complete Mac backup or a portable plugin lockfile.
-- **Undo Changes** — revert a journaled session or check whether journaled
-  changes still hold. Not every action has an inverse; see the CLI coverage above.
-
-Plugin `menu.parent` identifiers (`tweaks`, `customize`, etc.) stay unchanged;
-existing plugins do not need to rename their targets for the new menu labels.
-
-The tweak wizard groups successful writes by category and keeps failures visible.
-A detailed application log is saved under `~/.macrift/state/apply-*` (or appended
-to the `--log` file); the path is shown after execution. Reported success means
-the write command succeeded, not that every setting has been read back or loaded
-by running applications. The restart prompt names Dock and/or Finder as needed.
