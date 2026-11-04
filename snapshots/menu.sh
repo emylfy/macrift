@@ -3,25 +3,42 @@
 # in common.sh (manifest_save_cli / manifest_apply_cli / journal_drift_cli /
 # journal_undo_cli). All the heavy lifting lives there; this is menus only.
 
+# Keep the function name for callers; filenames and manifest formats stay compatible.
 snapshots_menu() {
-    crumb_push "Snapshots & Undo"
+    crumb_push "Import / Export Setup"
     while true; do
         clear
         local choice
-        choice=$(show_menu "Snapshots & Undo" \
-            "Save snapshot" \
-            "Apply snapshot" \
-            "Check drift" \
-            "Undo a session" \
+        choice=$(show_menu "Import / Export Setup"$'\x1f'"Save a setup or review one before applying" \
+            "Export settings & packages (JSON)" \
+            "Import settings & packages (JSON)" \
+            "Export setup with config files" \
+            "Import setup with config files" \
             "Back")
-
         case "$choice" in
             1) _snapshot_save ;;
             2) _snapshot_apply ;;
-            3) clear; journal_drift_cli; wait_enter ;;
-            4) _snapshot_undo ;;
+            3) source "$MACRIFT_DIR/customize/profile.sh"; save_profile ;;
+            4) source "$MACRIFT_DIR/customize/profile.sh"; restore_profile ;;
             0) break ;;
-            *) ;;
+        esac
+    done
+    crumb_pop
+}
+
+undo_menu() {
+    crumb_push "Undo Changes"
+    while true; do
+        clear
+        local choice
+        choice=$(show_menu "Undo Changes"$'\x1f'"Only journaled changes can be undone" \
+            "Undo a previous session" \
+            "Check changes since macrift applied them" \
+            "Back")
+        case "$choice" in
+            1) _snapshot_undo ;;
+            2) clear; journal_drift_cli; wait_enter ;;
+            0) break ;;
         esac
     done
     crumb_pop
@@ -32,7 +49,7 @@ _snapshot_save() {
     clear
     local icloud="$HOME/Library/Mobile Documents/com~apple~CloudDocs"
     local choice
-    choice=$(show_menu "Save snapshot to" "Desktop" "Documents" "iCloud Drive" "Back")
+    choice=$(show_menu "Export settings to" "Desktop" "Documents" "iCloud Drive" "Back")
     local dir=""
     case "$choice" in
         1) dir="$HOME/Desktop" ;;
@@ -65,18 +82,22 @@ _snapshot_apply() {
         [[ -f "$p" ]] && { paths+=("$p"); labels+=("${p#"$HOME"/}"); }
     done
 
-    if [[ ${#paths[@]} -eq 0 ]]; then
-        log_warn "No snapshots found"
-        log_info "Save one first (Snapshots → Save snapshot, or Customize → Profile → Save)"
-        wait_enter
-        return
-    fi
-
     local choice
-    choice=$(show_menu "Apply which snapshot" "${labels[@]}" "Back")
+    choice=$(show_menu "Import which setup" "${labels[@]}" "From another JSON file…" "Back")
     [[ "$choice" == "0" ]] && return
+    local manifest
+    if (( choice == ${#paths[@]} + 1 )); then
+        clear
+        printf '  Path to setup JSON (blank to cancel): '
+        IFS= read -r manifest || return 0
+        [[ -n "$manifest" ]] || return 0
+        # Expand a literal ~/ without evaluating shell expressions from input.
+        [[ "$manifest" == '~/'* ]] && manifest="$HOME/${manifest:2}"
+    else
+        manifest="${paths[$((choice - 1))]}"
+    fi
     clear
-    manifest_apply_cli "${paths[$((choice - 1))]}"
+    manifest_apply_cli "$manifest" || true
     wait_enter
 }
 

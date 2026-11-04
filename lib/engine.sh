@@ -113,6 +113,44 @@ declare -a MACRIFT_CHANGED_DOMAINS=()
 # Pending dotfile copies from a manifest apply (src\x1fdest\x1fmode\x1flabel)
 declare -a DOTFILE_UNITS=()
 
+# Compact reporting is opt-in for the tweak wizard; CLI output stays detailed.
+_apply_success() {
+    local message="$1"
+    if [[ "${MACRIFT_COMPACT_APPLY:-false}" != true ]]; then
+        log_ok "$message"
+        return
+    fi
+    _log_file "[  ok] $message"
+    local category="${MACRIFT_APPLY_CATEGORIES[$entry]:-Other}"
+    MACRIFT_APPLY_COUNTS[$category]=$(( ${MACRIFT_APPLY_COUNTS[$category]:-0} + 1 ))
+}
+
+_apply_category_report() {
+    [[ "${MACRIFT_COMPACT_APPLY:-false}" == true ]] || return 0
+    local category
+    for category in "${MACRIFT_APPLY_ORDER[@]}"; do
+        if (( ${MACRIFT_APPLY_COUNTS[$category]:-0} > 0 )); then
+            log_ok "$category — ${MACRIFT_APPLY_COUNTS[$category]}"
+        fi
+    done
+    MACRIFT_APPLY_COUNTS=()
+}
+
+_defaults_admin_request() {
+    if [[ "${MACRIFT_COMPACT_APPLY:-false}" == true ]]; then
+        if [[ "${MACRIFT_ADMIN_EXPLAINED:-false}" != true ]]; then
+            printf '\n'
+            log_info "Administrator access required for selected system settings."
+            log_info "First protected setting: $1"
+            MACRIFT_ADMIN_EXPLAINED=true
+        fi
+        require_sudo
+    else
+        log_warn "$1 needs sudo ($2 is protected)"
+        return 0
+    fi
+}
+
 # Run defaults write/delete with sudo fallback
 # Usage: _defaults_cmd "write" domain key type value label sudo_flag
 #        _defaults_cmd "delete" domain key "" "" label sudo_flag
@@ -124,6 +162,9 @@ _defaults_cmd() {
     [[ "$cmd" == "write" ]] && args+=("$type" "$value")
 
     if [[ "$sudo_flag" == "sudo" ]]; then
+        if [[ "${MACRIFT_COMPACT_APPLY:-false}" == true ]]; then
+            _defaults_admin_request "$label" "$domain" || return 1
+        fi
         if sudo defaults "$cmd" "${args[@]}" 2>/dev/null; then
             MACRIFT_CHANGED_DOMAINS+=("$domain")
             return 0
@@ -136,7 +177,7 @@ _defaults_cmd() {
         return 0
     fi
 
-    log_warn "$label needs sudo ($domain is protected)"
+    _defaults_admin_request "$label" "$domain" || return 1
     if sudo defaults "$cmd" "${args[@]}" 2>/dev/null; then
         MACRIFT_CHANGED_DOMAINS+=("$domain")
         return 0
@@ -1037,7 +1078,7 @@ apply_audited_defaults() {
         if [[ "$domain" == "chflags" ]]; then
             local chflag; chflag=$(_chflags_for_visible "$new_val")
             if chflags "$chflag" ~/Library 2>/dev/null; then
-                log_ok "$label → $friendly"
+                _apply_success "$label → $friendly"
                 _journal_append "chflags" "$label" "$domain" "$key" "$type" "$new_val" "$current"
                 applied=$((applied + 1))
             else
@@ -1052,7 +1093,7 @@ apply_audited_defaults() {
             local nvram_val; nvram_val=$(_nvram_byte_for_bool "$new_val")
             require_sudo
             if sudo nvram "${key}=${nvram_val}" 2>/dev/null; then
-                log_ok "$label → $friendly"
+                _apply_success "$label → $friendly"
                 _journal_append "nvram" "$label" "$domain" "$key" "$type" "$new_val" "$current"
                 applied=$((applied + 1))
             else
@@ -1065,7 +1106,7 @@ apply_audited_defaults() {
         # Handle finder_sort entries — nested dict in com.apple.finder, written via PlistBuddy
         if [[ "$domain" == "finder_sort" ]]; then
             if _finder_sort_write "$new_val"; then
-                log_ok "$label → $friendly"
+                _apply_success "$label → $friendly"
                 _journal_append "finder_sort" "$label" "$domain" "$key" "$type" "$new_val" "$current"
                 applied=$((applied + 1))
                 MACRIFT_CHANGED_DOMAINS+=("com.apple.finder")
@@ -1082,7 +1123,7 @@ apply_audited_defaults() {
         fi
 
         if _defaults_cmd "write" "$domain" "$key" "$type" "$new_val" "$label" "${sudo_flag:-}"; then
-            log_ok "$label → $friendly"
+            _apply_success "$label → $friendly"
             _journal_append "default" "$label" "$domain" "$key" "$type" "$new_val" "$current"
             applied=$((applied + 1))
         else
@@ -1091,6 +1132,7 @@ apply_audited_defaults() {
         fi
     done
 
+    _apply_category_report
     local summary="${applied} applied"
     [[ $skipped -gt 0 ]] && summary+=", ${skipped} skipped"
     [[ $failed -gt 0 ]]  && summary+=", ${failed} failed"
@@ -1161,7 +1203,7 @@ apply_reset_defaults() {
         if [[ "$domain" == "finder_sort" ]]; then
             # current was captured from PlistBuddy or defaulted to "name" if unset
             if _finder_sort_write "$current"; then
-                log_ok "$label → $current"
+                _apply_success "$label → $current"
                 reset=$((reset + 1))
                 MACRIFT_CHANGED_DOMAINS+=("com.apple.finder")
             else
@@ -1180,7 +1222,7 @@ apply_reset_defaults() {
                 local nvram_val; nvram_val=$(_nvram_byte_for_bool "$current")
                 require_sudo
                 if sudo nvram "${key}=${nvram_val}" 2>/dev/null; then
-                    log_ok "$label → $(_friendly_val "$current")"; reset=$((reset + 1))
+                    _apply_success "$label → $(_friendly_val "$current")"; reset=$((reset + 1))
                 else
                     log_err "Failed to reset: $label"; failed=$((failed + 1))
                 fi
@@ -1194,7 +1236,7 @@ apply_reset_defaults() {
             else
                 local cf; cf=$(_chflags_for_visible "$current")
                 if chflags "$cf" ~/Library 2>/dev/null; then
-                    log_ok "$label → $(_friendly_val "$current")"; reset=$((reset + 1))
+                    _apply_success "$label → $(_friendly_val "$current")"; reset=$((reset + 1))
                 else
                     log_err "Failed to reset: $label"; failed=$((failed + 1))
                 fi
@@ -1213,9 +1255,9 @@ apply_reset_defaults() {
 
         if [[ $rc -eq 0 ]]; then
             if [[ "$current" == "default" ]]; then
-                log_ok "$label → system default"
+                _apply_success "$label → system default"
             else
-                log_ok "$label → $(_friendly_val "$current")"
+                _apply_success "$label → $(_friendly_val "$current")"
             fi
             reset=$((reset + 1))
         else
@@ -1224,6 +1266,7 @@ apply_reset_defaults() {
         fi
     done
 
+    _apply_category_report
     local summary="${reset} reset"
     [[ $failed -gt 0 ]] && summary+=", ${failed} failed"
     printf '\n'

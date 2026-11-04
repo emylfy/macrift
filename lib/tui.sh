@@ -288,8 +288,7 @@ show_menu() {
         _wtext="${_wtext%$'\x1f'}"          # strip the dim marker for width
         [[ ${#_wtext} -gt $max_len ]] && max_len=${#_wtext}
     done
-    [[ -n "$subtitle" && ${#subtitle} -gt $max_len ]] && max_len=${#subtitle}
-    local BP="${BOLD}${GRAY}" R="${RESET}"
+    local R="${RESET}"
     local BAR="${BOLD}${CYAN}▌${R}"
 
     # Geometry: 2-col left gutter (holds the cursor bar) + 2-col right margin.
@@ -298,9 +297,19 @@ show_menu() {
     [[ $title_min -gt $inner_w ]] && inner_w=$title_min
     # Clamp to terminal width so the border never wraps on narrow windows
     local term_w; term_w=$(tput cols 2>/dev/null || echo 80)
-    local max_inner=$((term_w - 4)); [[ $max_inner -lt 16 ]] && max_inner=16
+    local max_inner=$((term_w - 4)); [[ $max_inner -gt 68 ]] && max_inner=68
+    [[ $max_inner -lt 8 ]] && max_inner=8
     [[ $inner_w -gt $max_inner ]] && inner_w=$max_inner
     local max_text=$((inner_w - 4))
+    local detail_width=$((max_inner - 4))
+
+    # Ordinary menus have no enclosing box; dialogs keep the box helpers.
+    _menu_blank() { printf '\033[K\n' >&2; }
+    _menu_text() { printf '    %b\033[K\n' "$1" >&2; }
+    _menu_scroll() {
+        local glyph="▲"; [[ "$1" == down ]] && glyph="▼"
+        _menu_text "${DIM}${glyph} ···${R}"
+    }
 
     # Truncate a label to the available width, adding an ellipsis
     _fit() { local t="$1"; [[ ${#t} -gt $max_text ]] && t="${t:0:max_text-1}…"; printf '%s' "$t"; }
@@ -333,30 +342,36 @@ show_menu() {
         local body
         # Selection = cursor bar + bold; ICE stays reserved for titles
         if $is_sel;               then body=$(printf '%b%s%b' "${BOLD}" "$text" "$R")
-        elif $is_back || $is_dim; then body=$(printf '%b%s%b' "$DIM" "$text" "$R")
+        elif $is_dim; then body=$(printf '%b%s%b' "$DIM" "$text" "$R")
         else body="$text"; fi
         if [[ -n "$glyph" ]]; then
             # …text…<gap>glyph<1-col margin>│  — right-aligned with a small margin
             local gap=$((inner_w - 4 - ${#text})); [[ $gap -lt 1 ]] && gap=1
             body="${body}$(printf '%*s' "$gap" '')$(printf '%b%s%b' "$DIM" "$glyph" "$R")"
-            _box_row "$inner_w" "$body" 1 "$lead"
+            printf '  %b %b\033[K\n' "$lead" "$body" >&2
         else
-            local pad=$((inner_w - 2 - ${#text})); [[ $pad -lt 0 ]] && pad=0
-            _box_row "$inner_w" "$body" "$pad" "$lead"
+            printf '  %b %b\033[K\n' "$lead" "$body" >&2
         fi
     }
 
-    # No on-screen breadcrumb: it always duplicated context the user just
-    # navigated through. The full path lives in the terminal tab title
-    # (_update_title); picker titles are written to be self-sufficient.
+    # A short root / section heading keeps context without a surrounding box.
 
-    # Chrome height (non-item lines) — must track the render loop exactly, or
-    # the \033[NA reposition drifts and smears frames (see the frame-geometry
-    # tests). Base 6 = lead + top border + top gap + pre-bottom gap + bottom
-    # border + footer; a visible trailing item (Exit) adds its row + one gap.
-    local chrome=6
+    local show_detail=false
+    if (( ${#MACRIFT_CRUMBS[@]} > 1 )); then
+        [[ -n "${MENU_DESCRIPTIONS[*]:-}" ]] && show_detail=true
+    fi
+    _menu_detail() {
+        local description="${MENU_DESCRIPTIONS[$sel]:-}"
+        [[ ${#description} -gt $detail_width ]] && description="${description:0:detail_width-1}…"
+        printf '       %b%s%b\033[K\n' "$DIM" "$description" "$R" >&2
+    }
+
+    # lead, heading, top gap, bottom gap, footer; one extra row for details.
+    # Scrolling replaces the top gap with its up slot and adds a down slot.
+    local chrome=5
+    [[ -n "$subtitle" ]] && chrome=$((chrome + 1))
+    $show_detail && chrome=$((chrome + 1))
     $hide_back || chrome=$((chrome + 2))
-    [[ -n "$subtitle" ]] && chrome=$((chrome + 2))
     local scroll_info
     scroll_info=$(_calc_scroll "$last_idx" "$chrome")
     local need_scroll=${scroll_info%% *}
@@ -388,25 +403,25 @@ show_menu() {
         _frame_start "$first_draw" "$total_lines"
         first_draw=false
 
-        _box_top "$title" "$inner_w"
-        # The scroll-up slot below doubles as the top gap when scrolling
-        $need_scroll || _box_empty "$inner_w"
-
-        # Optional dim subtitle (live state) right under the title, with a
-        # blank row after it so it doesn't read as the first menu item
-        if [[ -n "$subtitle" ]]; then
-            local _st; _st=$(_fit "$subtitle")
-            local _spad=$((inner_w - 2 - ${#_st})); [[ $_spad -lt 0 ]] && _spad=0
-            _box_row "$inner_w" "$(printf '%b%s%b' "$DIM" "$_st" "$R")" "$_spad"
-            _box_empty "$inner_w"
+        local heading="$title"
+        if (( ${#MACRIFT_CRUMBS[@]} > 1 )); then
+            heading="${MACRIFT_CRUMBS[0]} / $title"
         fi
+        [[ ${#heading} -gt $detail_width ]] && heading="${heading:0:detail_width-1}…"
+        printf '    %b%s%b\033[K\n' "${BOLD}${ICE}" "$heading" "$R" >&2
+        if [[ -n "$subtitle" ]]; then
+            local section_note="$subtitle"
+            [[ ${#section_note} -gt $detail_width ]] && section_note="${section_note:0:detail_width-1}…"
+            _menu_text "${DIM}${section_note}${R}"
+        fi
+        $need_scroll || _menu_blank
 
         # Scroll-up
         if $need_scroll; then
             if [[ $vp_top -gt 0 ]]; then
-                _box_scroll_indicator "$inner_w" "up"
+                _menu_scroll up
             else
-                _box_empty "$inner_w"
+                _menu_blank
             fi
         fi
 
@@ -423,7 +438,7 @@ show_menu() {
             fi
 
             if [[ "${items[$i]}" == "---" ]]; then
-                _box_empty "$inner_w"
+                _menu_blank
                 rendered=$((rendered + 1))
                 continue
             fi
@@ -432,14 +447,14 @@ show_menu() {
                 # Section heading: dim, sentence-case as written (not uppercased),
                 # flush with its items (no extra indent).
                 local htext="${items[$i]#\#\# }"; htext=$(_fit "$htext")
-                local hpad=$((inner_w - 2 - ${#htext})); [[ $hpad -lt 0 ]] && hpad=0
-                _box_row "$inner_w" "$(printf '%b%s%b' "$DIM" "$htext" "$R")" "$hpad"
+                _menu_text "${DIM}${htext}${R}"
                 rendered=$((rendered + 1))
                 continue
             fi
 
             local is_sel=false; [[ $sel_idx -eq $sel ]] && is_sel=true
             _menu_row "${items[$i]}" "$is_sel" false
+            if $is_sel && $show_detail; then _menu_detail; fi
             sel_idx=$((sel_idx + 1))
             rendered=$((rendered + 1))
         done
@@ -447,24 +462,23 @@ show_menu() {
         # Scroll-down
         if $need_scroll; then
             if [[ $((vp_top + visible_count)) -lt $last_idx ]]; then
-                _box_scroll_indicator "$inner_w" "down"
+                _menu_scroll down
             else
-                _box_empty "$inner_w"
+                _menu_blank
             fi
         fi
 
         # Trailing item: an implicit "Back" is hidden (use ← instead); a real
         # item like "Exit" is still shown and selectable.
         if $hide_back; then
-            _box_empty "$inner_w"
+            _menu_blank
         else
-            _box_empty "$inner_w"
+            _menu_blank
             local is_sel=false; [[ $sel -eq $((sel_total - 1)) ]] && is_sel=true
             _menu_row "${items[$last_idx]}" "$is_sel" true
-            _box_empty "$inner_w"
+            if $is_sel && $show_detail; then _menu_detail; fi
+            _menu_blank
         fi
-        _box_bottom "$inner_w"
-
         # Footer — key contract + active flags. Back is ← (esc is unreliable in
         # many terminals — a lone ESC can't be told apart from an arrow sequence).
         # Version only at the root level, not on every submenu.

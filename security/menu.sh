@@ -5,7 +5,7 @@ UPDATE_PROFILE_ID="dev.macrift.update-deferral"
 UPDATE_PROFILE_TEMPLATE="$MACRIFT_DIR/config/profiles/defer-updates.mobileconfig"
 
 security_menu() {
-    crumb_push "Privacy & Security"
+    crumb_push "Security & Privacy"
     while true; do
         clear
 
@@ -27,7 +27,7 @@ security_menu() {
         items+=("Back")
 
         local choice
-        choice=$(show_menu "Privacy & Security" "${items[@]}")
+        choice=$(show_menu "Security & Privacy" "${items[@]}")
 
         if (( choice > _nb )); then
             "${_pf[$((choice - _nb - 1))]}" || true

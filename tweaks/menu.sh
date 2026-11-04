@@ -39,12 +39,8 @@ _tweak_wizard() {
             [[ "$label" == "---" ]] && continue
             sel_idx+=("$i")
             if [[ "$current" != "$new_val" ]]; then
-                # Opt-in entries (index registered in AUDIT_OPTIONAL) stay unchecked even when current != new
-                if [[ "$AUDIT_OPTIONAL" == *" $i "* ]]; then
-                    action[i]="0"; has_diff[i]=1
-                else
-                    action[i]="1"; has_diff[i]=1
-                fi
+                # Every change is opt-in; visiting the wizard selects nothing.
+                action[i]="0"; has_diff[i]=1
             else
                 action[i]="0"; has_diff[i]=0
             fi
@@ -87,18 +83,28 @@ _tweak_wizard() {
             [[ -z "${AUDIT_ENTRIES[$i]+x}" ]] && continue
             IFS='|' read -r label rest <<< "${AUDIT_ENTRIES[$i]}"
             if [[ "$label" == "---" ]]; then
-                units+=("sep"); unit_h+=(1); body_h=$(( body_h + 1 ))
                 continue
             fi
-            local uh=1; [[ "$label" == *"~"* ]] && uh=2
+            local uh=1
             sel_unit+=("${#units[@]}")
             units+=("$i"); unit_h+=("$uh"); body_h=$(( body_h + uh ))
         done
         local unit_count=${#units[@]}
+        # Keep values near the category's labels instead of the terminal edge.
+        local label_width=0 value_width=7 category_label category_current category_value category_rest
+        for i in "${units[@]}"; do
+            IFS='|' read -r category_label category_current category_value category_rest <<< "${AUDIT_ENTRIES[$i]}"
+            category_label="${category_label%%~*}"
+            if (( ${#category_label} > label_width )); then label_width=${#category_label}; fi
+            category_value=$(_friendly_val "$category_value")
+            [[ "$category_value" == "$HOME"/* ]] && category_value="~/${category_value#"$HOME"/}"
+            if (( ${#category_value} > value_width )); then value_width=${#category_value}; fi
+        done
+
 
         # Viewport: chrome = lead blank + header + blank + blank + hint (5) + 2 slack
         local term_h; term_h=$(tput lines 2>/dev/null || echo 24)
-        local avail=$(( term_h - 7 ))
+        local avail=$(( term_h - 8 ))
         local w_scroll=false view_h=$body_h wvp=0
         if [[ $body_h -gt $avail ]]; then
             w_scroll=true
@@ -108,7 +114,7 @@ _tweak_wizard() {
 
         local body_render_h=$view_h
         $w_scroll && body_render_h=$(( body_render_h + 2 ))
-        local total_lines=$(( 1 + 1 + 1 + body_render_h + 1 + 1 ))
+        local total_lines=$(( 1 + 1 + 1 + body_render_h + 1 + 2 ))
         local first_draw=true
 
         while true; do
@@ -123,13 +129,8 @@ _tweak_wizard() {
                 printf "\033[K\n" >&2
             fi
 
-            # Progress dots + step counter
-            local dots="" p
-            for ((p=0; p<cat_count; p++)); do
-                if [[ $p -le $cat_idx ]]; then dots+="●"; else dots+="○"; fi
-            done
-            printf '  %b%s%b  %b%s %d/%d%b\033[K\n' \
-                "${BOLD}${ICE}" "$cname" "${RESET}" "$DIM" "$dots" "$((cat_idx + 1))" "$cat_count" "$R" >&2
+            printf '  %b%s%b  %b%02d / %02d%b\033[K\n' \
+                "${BOLD}${ICE}" "$cname" "$R" "$DIM" "$((cat_idx + 1))" "$cat_count" "$R" >&2
             # The gap line doubles as the category subtitle slot
             if [[ -n "$csub" ]]; then
                 printf '  %b%s%b\033[K\n' "$DIM" "$csub" "$R" >&2
@@ -197,43 +198,29 @@ _tweak_wizard() {
                 fn=$(_friendly_val "$new_val")
                 local act="${action[i]}"
 
-                # Build display line
-                local display="" cursor_char="" icon_color=""
-                if [[ "$act" == "2" ]]; then
-                    display=$(printf '%s: %b%s%b → %b%s%b' "$label" "$DIM" "$fc" "$R" "$YELLOW" "reset" "$R")
-                    cursor_char="[↺]"; icon_color="$YELLOW"
-                elif [[ "$act" == "1" ]]; then
-                    if [[ "$current" == "$new_val" ]]; then
-                        display=$(printf '%s: %b%s%b' "$label" "$DIM" "$fc" "$R")
-                    elif [[ "$current" == "default" ]]; then
-                        display=$(printf '%s: %b%s%b' "$label" "$GREEN" "$fn" "$R")
-                    else
-                        display=$(printf '%s: %b%s%b → %b%s%b' "$label" "$DIM" "$fc" "$R" "$GREEN" "$fn" "$R")
-                    fi
-                    cursor_char="[✓]"; icon_color="$GREEN"
-                else
-                    if [[ "$current" == "$new_val" ]]; then
-                        display=$(printf '%s: %b%s%b' "$label" "$DIM" "$fc" "$R")
-                    elif [[ "$current" == "default" ]]; then
-                        display=$(printf '%s: %b%s%b' "$label" "$DIM" "$fn" "$R")
-                    else
-                        display=$(printf '%s: %b%s%b → %b%s%b' "$label" "$DIM" "$fc" "$R" "$GREEN" "$fn" "$R")
-                    fi
-                    cursor_char="[ ]"; icon_color="$DIM"
+                local marker="○" tone="$DIM" value="$fn"
+                case "$act" in
+                    1) marker="●"; tone="$CYAN" ;;
+                    2) marker="↺"; tone="$YELLOW"; value="default" ;;
+                esac
+                if [[ "$act" == 0 && "${has_diff[$i]}" == 0 ]]; then
+                    marker="✓"; tone="$GREEN"
                 fi
-
-                if [[ $si -eq $cursor ]]; then
-                    printf ' %b  %b%s%b %s\033[K\n' "$BAR" "$icon_color" "$cursor_char" "$R" "$display" >&2
-                else
-                    printf '    %b%s%b %s\033[K\n' "$icon_color" "$cursor_char" "$R" "$display" >&2
-                fi
-                if [[ -n "$warn" ]]; then
-                    if [[ "$act" != "0" ]]; then
-                        printf '  %b      ! %s%b\033[K\n' "$YELLOW" "$warn" "$R" >&2
-                    else
-                        printf '  %b      %s%b\033[K\n' "$DIM" "$warn" "$R" >&2
-                    fi
-                fi
+                case "$value" in true) value="on" ;; false) value="off" ;; esac
+                local cols; cols=$(tput cols 2>/dev/null || echo 80)
+                [[ "$value" == "$HOME"/* ]] && value="~/${value#"$HOME"/}"
+                local width=$((label_width + 3 + value_width))
+                [[ $width -gt $((cols - 10)) ]] && width=$((cols - 10))
+                [[ $width -lt 12 ]] && width=12
+                local value_max=$((width - label_width - 3))
+                [[ $value_max -lt 8 ]] && value_max=$((width / 2))
+                [[ ${#value} -gt $value_max ]] && value="${value:0:value_max-1}…"
+                local label_max=$((width - ${#value} - 2))
+                [[ ${#label} -gt $label_max ]] && label="${label:0:label_max-1}…"
+                local gap=$((width - ${#label} - ${#value}))
+                local lead="    "; [[ $si -eq $cursor ]] && lead=" $BAR  "
+                printf '%b%b%s%b %s%*s%b%s%b\033[K\n' \
+                    "$lead" "$tone" "$marker" "$R" "$label" "$gap" "" "$tone" "$value" "$R" >&2
                 si=$(( si + 1 ))
                 drawn=$(( drawn + ${unit_h[$u]} ))
             done
@@ -254,12 +241,10 @@ _tweak_wizard() {
             # Hint line
             printf '\033[K\n' >&2
             # space cycles the active item: skip [ ] → apply [✓] → reset [↺]
-            local hint="↑↓ move  space skip→apply→reset  a all"
-            if [[ $cat_count -eq 1 ]]; then hint+="  ↵ review  ← cancel"
-            elif [[ $cat_idx -eq 0 ]]; then hint+="  →/↵ next  ← cancel"
-            elif [[ $cat_idx -eq $(( cat_count - 1 )) ]]; then hint+="  ← prev  ↵ review"
-            else hint+="  ←/→ prev/next"
-            fi
+            local hint="↑↓ move  space select  a all  r reset  ? help"
+            local navigation="↵ next" back_hint="← back"
+            [[ $cat_idx -eq 0 ]] && back_hint="← cancel"
+            [[ $cat_idx -eq $((cat_count - 1)) ]] && navigation="↵ review"
 
             # Totals across all categories
             local total_apply=0 total_reset=0 ti si_idx
@@ -268,15 +253,9 @@ _tweak_wizard() {
                 [[ "${action[$si_idx]}" == "1" && "${has_diff[$si_idx]}" == "1" ]] && total_apply=$((total_apply + 1))
                 [[ "${action[$si_idx]}" == "2" ]] && total_reset=$((total_reset + 1))
             done
-            local count_str=""
-            [[ $total_apply -gt 0 ]] && count_str="${total_apply} apply"
-            [[ $total_reset -gt 0 ]] && { [[ -n "$count_str" ]] && count_str+=", "; count_str+="${total_reset} reset"; }
-
-            if [[ -n "$count_str" ]]; then
-                printf '  %b%s%b  %b· %s%b\033[K\n' "$DIM" "$hint" "$R" "$CYAN" "$count_str" "$R" >&2
-            else
-                printf '  %b%s%b\033[K\n' "$DIM" "$hint" "$R" >&2
-            fi
+            local count_str="Selected: $((total_apply + total_reset))"
+            printf '  %b%s%b\033[K\n' "$DIM" "$hint  $navigation" "$R" >&2
+            printf '  %b%s · %s%b\033[K\n' "$DIM" "$count_str" "$back_hint" "$R" >&2
             printf "\033[?2026l" >&2
 
             # --- Input ---
@@ -316,14 +295,32 @@ _tweak_wizard() {
                         return 1
                     fi ;;
                 space)
-                    # Single mutation key: skip(0) → apply(1) → reset(2) → skip.
-                    # Items with no diff skip the apply step (nothing to apply).
                     local idx="${sel_idx[$((sel_off + cursor))]}"
-                    case "${action[idx]}" in
-                        0) if [[ "${has_diff[$idx]}" == 1 ]]; then action[idx]="1"; else action[idx]="2"; fi ;;
-                        1) action[idx]="2" ;;
-                        *) action[idx]="0" ;;
-                    esac ;;
+                    if [[ "${action[idx]}" == 1 ]]; then action[idx]=0
+                    elif [[ "${has_diff[idx]}" == 1 ]]; then action[idx]=1
+                    else action[idx]=0; fi ;;
+                r|R)
+                    local idx="${sel_idx[$((sel_off + cursor))]}"
+                    if [[ "${action[idx]}" == 2 ]]; then action[idx]=0; else action[idx]=2; fi ;;
+                '?')
+                    local idx="${sel_idx[$((sel_off + cursor))]}"
+                    local domain key_name value_type sudo_flag
+                    IFS='|' read -r label current new_val domain key_name value_type sudo_flag <<< "${AUDIT_ENTRIES[$idx]}"
+                    _ui_end
+                    clear
+                    printf '\n  %b%s%b\n\n' "$BOLD" "${label%%~*}" "$R"
+                    local shown_current; shown_current=$(_friendly_val "$current")
+                    [[ "$current" == default ]] && shown_current="No custom value (macOS default)"
+                    if [[ "${has_diff[$idx]}" == 0 ]]; then
+                        printf '  %bAlready set — current value matches the proposal.%b\n\n' "$GREEN" "$R"
+                    fi
+                    printf '  Current:  %s\n  Proposed: %s\n' "$shown_current" "$(_friendly_val "$new_val")"
+                    printf '  Target:   %s / %s\n  Type:     %s\n' "$domain" "$key_name" "$value_type"
+                    [[ "$label" == *'~'* ]] && printf '\n  %s\n' "${label#*~}"
+                    printf '\n  Space selects the proposed value. R selects removal of the\n  custom value; reset is different from undoing a session.\n\n'
+                    wait_enter
+                    _ui_start
+                    first_draw=true ;;
                 a|A)
                     local all_apply=true k
                     for ((k=0; k<sel_cnt; k++)); do
@@ -459,7 +456,7 @@ select_tweaks() {
         "Trackpad & Mouse:${input_s}:${input_e}"
         "Screenshots:${screenshots_s}:${screenshots_e}"
         "Misc:${misc_s}:${misc_e}"
-        "Privacy"$'\x1f'"Recommended opt-outs — telemetry, ads, diagnostics:${privacy_s}:${privacy_e}"
+        "Privacy"$'\x1f'"Ads, guest access, screen locking and input services:${privacy_s}:${privacy_e}"
         "Privacy (Strict)"$'\x1f'"Adds Siri opt-outs + keeps Gatekeeper from auto-re-arming (needs sudo):${strict_s}:${strict_e}"
     )
 
@@ -471,6 +468,27 @@ select_tweaks() {
         clear
 
         local need_dock=false need_finder=false
+        # Dynamic scope keeps the shared engine's CLI behavior unchanged.
+        local MACRIFT_COMPACT_APPLY=true MACRIFT_ADMIN_EXPLAINED=false
+        local -A MACRIFT_APPLY_CATEGORIES=() MACRIFT_APPLY_COUNTS=()
+        local -a MACRIFT_APPLY_ORDER=()
+        local spec bounds category start end n
+        for spec in "${specs[@]}"; do
+            category="${spec%%:*}"; category="${category%%$'\x1f'*}"
+            bounds="${spec#*:}"; start="${bounds%%:*}"; end="${bounds#*:}"
+            MACRIFT_APPLY_ORDER+=("$category")
+            for ((n=start; n<end; n++)); do
+                MACRIFT_APPLY_CATEGORIES["${AUDIT_ENTRIES[$n]}"]="$category"
+            done
+        done
+        local MACRIFT_LOG="${MACRIFT_LOG:-}"
+        if [[ -z "$MACRIFT_LOG" ]]; then
+            mkdir -p "$MACRIFT_STATE_DIR"
+            MACRIFT_LOG=$(mktemp "$MACRIFT_STATE_DIR/apply-XXXXXX") || return 1
+        fi
+        printf '\n'
+        log_info "Applying selected settings…"
+
 
         if [[ ${#TWEAK_SELECTION[@]} -gt 0 ]]; then
             AUDIT_ENTRIES=("${TWEAK_SELECTION[@]}")
@@ -496,7 +514,11 @@ select_tweaks() {
 
         if $need_dock || $need_finder; then
             printf '\n'
-            if confirm "Restart affected services?" "y"; then
+            local restart_names=""
+            $need_dock && restart_names="Dock"
+            if $need_finder; then restart_names="${restart_names:+$restart_names and }Finder"; fi
+            log_info "Restart $restart_names to load the updated settings."
+            if confirm "Restart $restart_names now?" "y"; then
                 $need_dock   && { killall Dock 2>/dev/null || true;   log_ok "Dock restarted"; }
                 $need_finder && { killall Finder 2>/dev/null || true; log_ok "Finder restarted"; }
             else
@@ -504,6 +526,7 @@ select_tweaks() {
             fi
         fi
 
+        log_info "Detailed log: $MACRIFT_LOG"
         wait_enter
     fi
 
@@ -517,12 +540,12 @@ _spotlight_hotkey_disabled() {
 }
 
 tweaks_menu() {
-    crumb_push "System Tweaks"
+    crumb_push "Mac Settings"
     while true; do
         clear
 
         local -a items=(
-            "Tweak macOS defaults ›"
+            "Dock, Finder & Input ›"
             "Hot Corners ↗"
         )
         # Toggle label follows the live state — always visible so the change
@@ -541,6 +564,17 @@ tweaks_menu() {
             "FN Lang Switch ›"
         )
 
+        local spotlight_description="Free up Command-Space for another launcher."
+        $spotlight_off && spotlight_description="Restore Command-Space to open Spotlight."
+        local -a MENU_DESCRIPTIONS=(
+            "Review system settings and choose changes to apply."
+            "Open Hot Corners in System Settings."
+            "$spotlight_description"
+            "Manage temporal dithering on Apple Silicon displays."
+            "Set up instant workspace switching with Ctrl-Left/Right."
+            "Set up keyboard layout switching with the Fn key."
+        )
+
         # Plugins targeting menu.parent=tweaks append below the built-ins.
         local _nb; _nb=$(_menu_selectable_count items)
         local -a _pf=()
@@ -548,7 +582,7 @@ tweaks_menu() {
         items+=("Back")
 
         local choice
-        choice=$(show_menu "System Tweaks" "${items[@]}")
+        choice=$(show_menu "Mac Settings" "${items[@]}")
 
         if (( choice > _nb )); then
             "${_pf[$((choice - _nb - 1))]}" || true

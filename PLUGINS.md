@@ -81,7 +81,7 @@ but enables editor auto-completion in VS Code / Zed / IntelliJ.
 Set **exactly one** of `menu.section` or `menu.parent`. Use `section` to add your
 own top-level entry to the main menu; use `parent` to land inside an existing
 built-in submenu (e.g. `parent: "customize"` puts your entry at the bottom of the
-**Customize** menu). Plugins using `parent` must set `compat.macrift_min` to `26.06`
+**Appearance & Terminal** menu). Plugins using `parent` must set `compat.macrift_min` to `26.06`
 or later — older macrift builds don't understand it and will skip the plugin.
 
 ## Public API

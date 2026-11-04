@@ -975,7 +975,7 @@ _plugin_add_menu() {
             cat_names+=("$name"); cat_srcs+=("$src")
         done < <(_plugin_catalog_entries)
         if (( ${#cat_names[@]} > 0 )); then
-            items+=("## Catalog")
+            items+=("## Recommended")
             local k
             for k in "${!cat_names[@]}"; do
                 items+=("${cat_names[$k]}")
@@ -986,7 +986,7 @@ _plugin_add_menu() {
         # Leading `---` only when a section already sits above it, else it renders
         # as a dangling blank row at the top of the box.
         (( ${#items[@]} > 0 )) && items+=("---")
-        items+=("## Manual" "From URL or path...")
+        items+=("## Your repository" "Add from repository URL or local path…")
         actions+=(manual)
         items+=("Back")
 
@@ -1053,7 +1053,7 @@ _plugin_one_menu() {
 
 # Plugin management screen — drill-down list of installed plugins + manage actions.
 plugins_menu() {
-    crumb_push "Manage Plugins"
+    crumb_push "Plugins"
     # Marks every install/remove reached from here as TUI-driven (dynamic scope
     # reaches _plugin_cli_add/remove) so they skip the CLI-only restart hint.
     local MACRIFT_IN_TUI=1
@@ -1078,12 +1078,12 @@ plugins_menu() {
             done
             items+=("---")
         fi
-        items+=("## Manage" "Add plugin ›" "Update all" "Restore from lockfile" "Browse template ↗")
+        items+=("Add plugin ›" "Update installed plugins" "Restore saved plugin list" "Create a plugin (template) ↗")
         actions+=(add updateall restore browse)
         items+=("Back")
 
-        local pm_title="Manage Plugins"
-        (( ${#names[@]} == 0 )) && pm_title="Manage Plugins"$'\x1f'"No plugins installed yet"
+        local pm_title="Plugins"
+        (( ${#names[@]} == 0 )) && pm_title="Plugins"$'\x1f'"No plugins installed yet"
         local choice
         choice=$(show_menu "$pm_title" "${items[@]}")
         [[ "$choice" == "0" ]] && break

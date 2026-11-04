@@ -686,6 +686,33 @@ export MACRIFT_NO_INIT=1 MACRIFT_OS_VER="14.0" MACRIFT_STATE_DIR="$ENG_STATE" \
 # shellcheck disable=SC1091
 source "$ROOT/common.sh"
 
+# Compact apply must retain detailed logs, failures, and undo journal entries.
+compact_apply_probe() (
+    local MACRIFT_COMPACT_APPLY=true MACRIFT_LOG="$ENG_STATE/compact.log"
+    local -A MACRIFT_APPLY_CATEGORIES=() MACRIFT_APPLY_COUNTS=()
+    local -a MACRIFT_APPLY_ORDER=(Dock Finder)
+    local first='Dock test|false|true|com.apple.dock|test|-bool'
+    local second='Finder test|false|true|com.apple.finder|test|-bool'
+    MACRIFT_APPLY_CATEGORIES["$first"]=Dock
+    MACRIFT_APPLY_CATEGORIES["$second"]=Finder
+    AUDIT_ENTRIES=("$first" "$second")
+    _defaults_cmd() { [[ "$2" == com.apple.dock ]]; }
+    apply_audited_defaults
+)
+compact_output=$(compact_apply_probe)
+if [[ "$compact_output" == *'Dock — 1'* && "$compact_output" == *'Failed: Finder test'* && "$compact_output" == *'1 applied, 1 failed'* ]]; then
+    ok "compact apply: category totals and failures remain visible"
+else
+    no "compact apply: category totals and failures remain visible" "$compact_output"
+fi
+if [[ "$compact_output" != *'Dock test →'* ]] && grep -q 'Dock test → true' "$ENG_STATE/compact.log"; then
+    ok "compact apply: individual successes go to log"
+else
+    no "compact apply: individual successes go to log"
+fi
+eq "compact apply: successful write remains journaled" "$(jq -r '.label' "$MACRIFT_JOURNAL")" "Dock test"
+: > "$MACRIFT_JOURNAL"
+
 # --- _drift_state: pure classification (held / reverted / drifted) ---
 eq "drift: held when live matches value"         "$(_drift_state true true false 0)"  "held"
 eq "drift: reverted to unset (old_null=1)"        "$(_drift_state default true '' 1)"   "reverted"
@@ -886,8 +913,17 @@ for ((i = 0; i < ${TFG_DEPTH:-1}; i++)); do MACRIFT_CRUMBS+=("crumb$i"); done
 [[ -n "${TFG_TITLE:-}" && ${#MACRIFT_CRUMBS[@]} -gt 0 ]] && \
     MACRIFT_CRUMBS[$(( ${#MACRIFT_CRUMBS[@]} - 1 ))]="$TFG_TITLE"
 source "$MACRIFT_DIR/tweaks/menu.sh"
-AUDIT_ENTRIES=("Item A|true|false|x" "Item B|false|true|x" "---|||" "Item C~warn|true|false|x" "Item D|true|false|x")
+AUDIT_ENTRIES=("Item A|true|false|x" "Item B|false|true|x" "---|||" "Item C~warn|true|false|x" "Item D|true|false|x" "Already matching|true|true|x")
 AUDIT_OPTIONAL=" "
+menu_description_probe() {
+    local -a MENU_DESCRIPTIONS=("First action" "Second action")
+    show_menu "T" "A" "B" "Back"
+}
+wizard_selection_probe() {
+    confirm() { return 0; }
+    _tweak_wizard "Cat:0:6" >/dev/null
+    printf 'APPLY=%s RESET=%s\n' "${#TWEAK_SELECTION[@]}" "${#TWEAK_RESETS[@]}"
+}
 "$@"
 DRIVER
 _frame_geom() { # name depth title keys widget-and-args...
@@ -908,12 +944,35 @@ _frame_geom() { # name depth title keys widget-and-args...
         no "$name" "frame paints $painted lines, reposition says ${n:-none}"
     fi
 }
+_frame_geom "geometry: menu, inline description" 2 "T" "down" menu_description_probe
+_frame_geom "geometry: menu, scrolling subtitle" 2 "T" "down" show_menu "T"$'\x1f'"Explanation" Item{1..30} "Back"
 _frame_geom "geometry: menu, hidden Back"     2 "T" "down"  show_menu "T" "A" "B" "C" "Back"
 _frame_geom "geometry: menu, Exit + subtitle" 1 "m" "down"  show_menu "m"$'\x1f'"sub" "A" "B" "Exit"
 _frame_geom "geometry: menu, crumb path"      4 "T" "down"  show_menu "T" "A" "B" "Back"
 _frame_geom "geometry: menu, scrolling"       2 "T" "down"  show_menu "T" Item{1..30} "Back"
 _frame_geom "geometry: multiselect"           2 ""  "space" show_multiselect "MS" "one~note" "## H" "two" "three"
 _frame_geom "geometry: wizard"                2 ""  "down"  _tweak_wizard "Cat:0:5"
+
+# Entering/reviewing selects nothing; Space opts in, a second Space selects reset.
+for probe in 'enter:0:0' 'space enter:1:0' 'r enter:0:1' 'space space enter:0:0' 'r r enter:0:0' 'a enter:4:0' 'a a enter:0:0'; do
+    IFS=: read -r keys expected_apply expected_reset <<< "$probe"
+    printf '%s\n' $keys > "$TFG/keys"
+    result=$(MACRIFT_NO_INIT=1 MACRIFT_THEME=dark TERM=xterm-256color \
+        MACRIFT_DIR="$ROOT" TFG="$TFG" "$BASH" "$TFG/driver.sh" wizard_selection_probe 2>/dev/null)
+    eq "wizard selection: $keys" "$result" "APPLY=$expected_apply RESET=$expected_reset"
+done
+
+
+# Matching preferences have a distinct marker and remain outside bulk selection.
+printf 'enter\n' > "$TFG/keys"
+matching_out=$(MACRIFT_NO_INIT=1 MACRIFT_THEME=dark TERM=xterm-256color \
+    MACRIFT_DIR="$ROOT" TFG="$TFG" "$BASH" "$TFG/driver.sh" _tweak_wizard "Cat:0:6" 2>&1 >/dev/null | \
+    LC_ALL=C perl -pe 's/\e\[[0-9;?]*[a-zA-Z]//g')
+if printf '%s' "$matching_out" | grep -q '✓ Already matching'; then
+    ok "wizard: matching value has a checkmark"
+else
+    no "wizard: matching value has a checkmark"
+fi
 
 # Cursor must stay visible when it moves past the viewport in a scrolling
 # hidden-Back menu — the viewport skip for the trailing item used to apply to
@@ -923,10 +982,15 @@ scroll_out=$(MACRIFT_NO_INIT=1 MACRIFT_THEME=dark TERM=xterm-256color \
              MACRIFT_DIR="$ROOT" TFG="$TFG" TFG_DEPTH=2 TFG_TITLE="T" TFG_LINES=14 \
              "$BASH" "$TFG/driver.sh" show_menu "T" Item{1..30} "Back" 2>&1 >/dev/null | \
              LC_ALL=C perl -pe 's/\e\[[0-9;?]*[a-zA-Z]//g')
-if printf '%s' "$scroll_out" | grep -q '▌Item30'; then
+if printf '%s' "$scroll_out" | grep -q '▌ *Item30'; then
     ok "scroll: cursor stays visible at the bottom"
 else
     no "scroll: cursor stays visible at the bottom" "cursor row for Item30 never rendered"
+fi
+if printf '%s' "$scroll_out" | grep -q '[│╭╰]'; then
+    no "menu: no decorative border"
+else
+    ok "menu: no decorative border"
 fi
 rm -rf "$TFG"
 

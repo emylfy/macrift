@@ -221,10 +221,10 @@ main_menu() {
         # When no plugins are installed this yields exactly the menu shape we
         # had before — feature-flagged so existing users see zero change.
         local -a items=(
-            "System Tweaks ›"
+            "Mac Settings ›"
             "Apps & Packages ›"
-            "Customize ›"
-            "Privacy & Security ›"
+            "Appearance & Terminal ›"
+            "Security & Privacy ›"
             "Cleanup ›"
         )
         local -a actions=(tweaks apps customize security cleanup)
@@ -260,8 +260,8 @@ main_menu() {
             fi
         fi
 
-        items+=("---" "Manage Plugins ›" "Snapshots & Undo ›" "$update_label" "Exit")
-        actions+=(plugins snapshots update)
+        items+=("---" "Plugins ›" "Import / Export Setup ›" "Undo Changes ›" "$update_label" "Exit")
+        actions+=(plugins snapshots undo update)
         # No action for trailing "Exit" — show_menu returns 0 for it.
 
         local choice
@@ -286,6 +286,7 @@ main_menu() {
             customize) source "$MACRIFT_DIR/customize/menu.sh" && customize_menu ;;
             security)  source "$MACRIFT_DIR/security/menu.sh"  && security_menu ;;
             cleanup)   source "$MACRIFT_DIR/cleanup/menu.sh"   && cleanup_menu ;;
+            undo)      source "$MACRIFT_DIR/snapshots/menu.sh" && undo_menu ;;
             snapshots) source "$MACRIFT_DIR/snapshots/menu.sh" && snapshots_menu ;;
             update)
                 if macrift_update; then
