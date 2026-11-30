@@ -40,6 +40,12 @@ jobs:
       - name: Tests
         run: bash tests/run.sh
 
+      - name: Recovery and release failure tests
+        run: PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s tests -p 'test_*.py'
+
+      - name: Profile round trip
+        run: bash tests/profile-roundtrip.sh
+
       - name: Plugin manifest lint
         run: |
           for p in tests/fixtures/*/; do
