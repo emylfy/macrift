@@ -25,19 +25,10 @@ copy_config() {
         return 0
     fi
 
-    local target_dir
-    target_dir=$(dirname "$target")
-    mkdir -p "$target_dir"
-
-    local existed=false
-    [[ -f "$target" ]] && existed=true
-    backup_file "$target"
-    cp "$source" "$target"
-    log_ok "Copied → $target"
-
-    # Journal for undo/drift. bak holds the pre-macrift original (backup_file
-    # keeps the FIRST .bak via cp -n, so this stays valid across re-runs).
-    local bak=""
-    [[ "$existed" == true && -f "${target}.bak" ]] && bak="${target}.bak"
-    _journal_append_dotfile "$source" "$target" "$bak"
+    if _recovery copy "$source" "$target" "${3:-}"; then
+        log_ok "Copied → $target"
+    else
+        log_err "Failed to copy: $target"
+        return 1
+    fi
 }

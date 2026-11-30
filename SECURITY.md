@@ -129,11 +129,13 @@ git history is on screen for a reason.
 macrift core mutates the user's system in four places that warrant separate
 attention:
 
-1. **`defaults write` via `audit_default`.** Every change is queued and
-   journaled before application. The journal records (domain, key, type,
-   value, prior value) so `apply_audited_defaults` is reversible. Failure
-   modes: the prior value can be `null` (key didn't exist), which is recorded
-   and handled on undo.
+1. **`defaults write` via `audit_default`.** Supported settings, config copies
+   and plist imports record their baseline before application and verify the
+   result. Undo rechecks current state and preserves conflicting later edits.
+   Missing or modified backups block restoration. Legacy setting/file/plist
+   records are retained but skipped by automatic Undo; arbitrary command
+   inverses do not gain these guarantees. A batch can finish partially. Native
+   behavior still needs validation on a disposable macOS account.
 
 2. **Marker-block rc-file mutations** (`~/.zshrc`, `~/.bashrc`,
    `~/.config/fish/config.fish`). All writes go through helper functions that

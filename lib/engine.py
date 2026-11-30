@@ -63,7 +63,7 @@ def emit_rows(entries):
             label_of(d),
             d.get("dest", ""), d.get("src", ""),
             d.get("name", ""), d.get("source", ""), str(d.get("id", "")),
-            d.get("undo") or "",
+            d.get("undo") or "", d.get("record_id", ""),
         ]))
 
 
@@ -81,7 +81,7 @@ def cmd_journal_first(args):
     target = args[1]
     first = collections.OrderedDict()
     for d in iter_journal(args[0]):
-        if d.get("session") != target:
+        if d.get("session") != target or d.get("recovery"):
             continue
         k = ident(d)
         if k in first:

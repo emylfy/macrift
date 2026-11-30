@@ -2,6 +2,11 @@
 # macrift — change engine: audit, journal, drift, undo, manifest, apply
 # shellcheck disable=SC2153  # RESET/GRAY/CYAN come from lib/theme.sh, sourced first by common.sh
 
+# Recovery records share the legacy journal, with strict atomic persistence.
+_recovery() {
+    python3 "$MACRIFT_DIR/lib/recovery.py" "$1" "$MACRIFT_JOURNAL" "$MACRIFT_SESSION" "$MACRIFT_OS_VER" "${@:2}"
+}
+
 # Undo/manifest work queues shared between the CLI entrypoints and their
 # helpers via global scope; declared here so set -u never bites.
 declare -a BREW_UNDOS=() PLIST_RESETS=() COMMAND_UNDOS=() BREW_UNITS=() PLIST_UNITS=() COMMAND_UNITS=()
@@ -185,13 +190,13 @@ _json_escape() {
 }
 
 # Append one applied change to the journal (JSONL) for later undo/drift.
-# Best-effort: a journaling failure never aborts an apply. No-op in dry-run.
+# Legacy event API: persists completed actions; not a pre-write snapshot.
 # old=="default" (key was unset before) is recorded as JSON null.
 # Usage: _journal_append <kind> <label> <domain> <key> <type> <value> <old>
 _journal_append() {
     [[ "${MACRIFT_DRY_RUN:-false}" == true ]] && return 0
     local kind="$1" label="$2" domain="$3" key="$4" vtype="$5" value="$6" old="$7"
-    mkdir -p "$MACRIFT_STATE_DIR" 2>/dev/null || return 0
+    mkdir -p "$MACRIFT_STATE_DIR" || return 1
     local ts; ts="$(date -u '+%Y-%m-%dT%H:%M:%SZ')"
     local old_json="null"
     [[ "$old" != "default" ]] && old_json="\"$(_json_escape "$old")\""
@@ -199,7 +204,7 @@ _journal_append() {
         "$MACRIFT_SESSION" "$ts" "$MACRIFT_OS_VER" \
         "$(_json_escape "$kind")" "$(_json_escape "$label")" "$(_json_escape "$domain")" \
         "$(_json_escape "$key")" "$(_json_escape "$vtype")" "$(_json_escape "$value")" "$old_json" \
-        >> "$MACRIFT_JOURNAL" 2>/dev/null || true
+        | _recovery append
 }
 
 # Append a dotfile copy to the journal so undo/drift can see it. dest is the
@@ -209,14 +214,14 @@ _journal_append() {
 _journal_append_dotfile() {
     [[ "${MACRIFT_DRY_RUN:-false}" == true ]] && return 0
     local src="$1" dest="$2" bak="$3"
-    mkdir -p "$MACRIFT_STATE_DIR" 2>/dev/null || return 0
+    mkdir -p "$MACRIFT_STATE_DIR" || return 1
     local ts; ts="$(date -u '+%Y-%m-%dT%H:%M:%SZ')"
     local old_json="null"
     [[ -n "$bak" ]] && old_json="\"$(_json_escape "$bak")\""
     printf '{"session":"%s","ts":"%s","macos":"%s","status":"applied","kind":"dotfile","id":"","src":"%s","dest":"%s","old":%s}\n' \
         "$MACRIFT_SESSION" "$ts" "$MACRIFT_OS_VER" \
         "$(_json_escape "$src")" "$(_json_escape "$dest")" "$old_json" \
-        >> "$MACRIFT_JOURNAL" 2>/dev/null || true
+        | _recovery append
 }
 
 # Append a brew unit (formula/cask/mas) to the journal. name+source is the change
@@ -226,12 +231,12 @@ _journal_append_dotfile() {
 _journal_append_brew() {
     [[ "${MACRIFT_DRY_RUN:-false}" == true ]] && return 0
     local name="$1" source="$2" bid="$3" old="$4"
-    mkdir -p "$MACRIFT_STATE_DIR" 2>/dev/null || return 0
+    mkdir -p "$MACRIFT_STATE_DIR" || return 1
     local ts; ts="$(date -u '+%Y-%m-%dT%H:%M:%SZ')"
     printf '{"session":"%s","ts":"%s","macos":"%s","status":"applied","kind":"brew","id":"%s","name":"%s","source":"%s","old":"%s"}\n' \
         "$MACRIFT_SESSION" "$ts" "$MACRIFT_OS_VER" \
         "$(_json_escape "$bid")" "$(_json_escape "$name")" "$(_json_escape "$source")" "$(_json_escape "$old")" \
-        >> "$MACRIFT_JOURNAL" 2>/dev/null || true
+        | _recovery append
 }
 
 # Append a whole-domain plist import to the journal. domain is the change identity;
@@ -241,14 +246,14 @@ _journal_append_brew() {
 _journal_append_plist() {
     [[ "${MACRIFT_DRY_RUN:-false}" == true ]] && return 0
     local domain="$1" file="$2" bak="$3"
-    mkdir -p "$MACRIFT_STATE_DIR" 2>/dev/null || return 0
+    mkdir -p "$MACRIFT_STATE_DIR" || return 1
     local ts; ts="$(date -u '+%Y-%m-%dT%H:%M:%SZ')"
     local old_json="null"
     [[ -n "$bak" ]] && old_json="\"$(_json_escape "$bak")\""
     printf '{"session":"%s","ts":"%s","macos":"%s","status":"applied","kind":"plist","id":"","domain":"%s","file":"%s","old":%s}\n' \
         "$MACRIFT_SESSION" "$ts" "$MACRIFT_OS_VER" \
         "$(_json_escape "$domain")" "$(_json_escape "$file")" "$old_json" \
-        >> "$MACRIFT_JOURNAL" 2>/dev/null || true
+        | _recovery append
 }
 
 # Append a command unit to the journal. Stores the inverse `undo` shell (or null
@@ -257,14 +262,14 @@ _journal_append_plist() {
 _journal_append_command() {
     [[ "${MACRIFT_DRY_RUN:-false}" == true ]] && return 0
     local cid="$1" run="$2" undo="$3"
-    mkdir -p "$MACRIFT_STATE_DIR" 2>/dev/null || return 0
+    mkdir -p "$MACRIFT_STATE_DIR" || return 1
     local ts; ts="$(date -u '+%Y-%m-%dT%H:%M:%SZ')"
     local undo_json="null"
     [[ -n "$undo" ]] && undo_json="\"$(_json_escape "$undo")\""
     printf '{"session":"%s","ts":"%s","macos":"%s","status":"applied","kind":"command","id":"%s","run":"%s","undo":%s,"old":null}\n' \
         "$MACRIFT_SESSION" "$ts" "$MACRIFT_OS_VER" \
         "$(_json_escape "$cid")" "$(_json_escape "$run")" "$undo_json" \
-        >> "$MACRIFT_JOURNAL" 2>/dev/null || true
+        | _recovery append
 }
 
 # Read the current live value of a journaled change, normalized to compare
@@ -346,10 +351,21 @@ journal_drift_cli() {
     printf '  %b%s%b\n' "$DIM" "$(printf '─%.0s' {1..62})" "$RESET"
 
     local held=0 drifted=0 reverted=0 unknown=0
-    while IFS=$'\x1f' read -r kind domain key vtype value old old_null label dest src name source bid undo; do
+    while IFS=$'\x1f' read -r kind domain key vtype value old old_null label dest src name source bid undo recovery_id; do
         [[ -z "$kind" ]] && continue
         local state color live
 
+        if [[ -n "$recovery_id" ]]; then
+            state=$(_recovery drift "$recovery_id") || state=unknown
+            printf '  %-26.26s %s\n' "$label" "$state"
+            case "$state" in
+                ready) held=$((held + 1)) ;;
+                'already restored') reverted=$((reverted + 1)) ;;
+                conflict) drifted=$((drifted + 1)) ;;
+                *) unknown=$((unknown + 1)) ;;
+            esac
+            continue
+        fi
         # dotfile: we only know presence, not content — held if the copy is
         # still there, reverted if gone and nothing existed before, else drifted.
         if [[ "$kind" == "dotfile" ]]; then
@@ -446,10 +462,24 @@ journal_undo_cli() {
         return 1
     fi
 
+    local recovery_status=0
+    MACRIFT_SESSION="$target" _recovery has-session || recovery_status=$?
+    if [[ $recovery_status -ne 0 && $recovery_status -ne 3 ]]; then
+        log_err "Cannot read recovery history"
+        return 1
+    fi
+    if [[ $recovery_status -eq 0 ]]; then
+        MACRIFT_SESSION="$target" _recovery preview || true
+        if [[ "$MACRIFT_DRY_RUN" != true ]] && confirm "Restore these verified changes?" "y"; then
+            MACRIFT_SESSION="$target" _recovery undo || log_warn "Some changes retained: see conflicts above"
+        fi
+    fi
+
     # First entry per (kind, domain, key) in the session = pre-session state
     local rows
     rows=$(python3 "$MACRIFT_DIR/lib/engine.py" journal-first "$MACRIFT_JOURNAL" "$target")
     if [[ -z "$rows" ]]; then
+        [[ $recovery_status -eq 0 ]] && return 0
         log_warn "No changes recorded for session $target"
         return 1
     fi
@@ -466,8 +496,14 @@ journal_undo_cli() {
     PLIST_RESETS=()
     COMMAND_UNDOS=()
     local changes=0 brew_kept=0
-    while IFS=$'\x1f' read -r kind domain key vtype value old old_null label dest src name source bid undo; do
+    while IFS=$'\x1f' read -r kind domain key vtype value old old_null label dest src name source bid undo recovery_id; do
         [[ -z "$kind" ]] && continue
+
+        case "$kind" in
+            default|dotfile|plist|nvram|chflags|finder_sort)
+                log_warn "$label — legacy record lacks verified state; automatic Undo skipped"
+                continue ;;
+        esac
 
         # dotfile: restore the .bak, or remove dest if nothing existed before.
         if [[ "$kind" == "dotfile" ]]; then
@@ -796,8 +832,7 @@ _manifest_apply_dotfiles() {
         if [[ "$status" == "missing src" ]]; then
             log_warn "$label — source not found: $src_abs"; continue
         fi
-        copy_config "$src_abs" "$dest_abs"
-        [[ -n "$mode" ]] && chmod "$mode" "$dest_abs" 2>/dev/null
+        copy_config "$src_abs" "$dest_abs" "$mode"
     done
 }
 
@@ -927,14 +962,8 @@ _manifest_apply_plist() {
         if [[ "$status" == "missing src" ]]; then
             log_warn "$domain — source not found: $file_abs"; continue
         fi
-        local bak=""
-        if [[ "$status" == "replace" ]]; then
-            bak="$backup_dir/${domain}.${MACRIFT_SESSION}.plist"
-            defaults export "$domain" "$bak" 2>/dev/null || bak=""
-        fi
-        if defaults import "$domain" "$file_abs" 2>/dev/null; then
+        if _recovery import-plist "$domain" "$file_abs"; then
             log_ok "$domain imported"
-            _journal_append_plist "$domain" "$file_abs" "$bak"
         else
             log_err "Failed: $domain"
         fi
@@ -1062,14 +1091,26 @@ apply_audited_defaults() {
         local friendly
         friendly=$(_friendly_val "$new_val")
 
+        if [[ "$MACRIFT_DRY_RUN" == true ]]; then
+            log_info "Dry run — $label → $friendly"
+            continue
+        fi
+        local kind=default token
+        case "$domain" in chflags|nvram|finder_sort) kind="$domain" ;; esac
+        if ! token=$(_recovery prepare-setting "$kind" "$label" "$domain" "$key" "$type" "$new_val" "${sudo_flag:-}") || ! _recovery guard "$token"; then
+            log_err "Cannot safely prepare: $label"
+            failed=$((failed + 1))
+            continue
+        fi
+
         # Handle chflags entries (e.g. ~/Library)
         if [[ "$domain" == "chflags" ]]; then
             local chflag; chflag=$(_chflags_for_visible "$new_val")
-            if chflags "$chflag" ~/Library 2>/dev/null; then
+            if chflags "$chflag" ~/Library 2>/dev/null && _recovery finish "$token" applied; then
                 _apply_success "$label → $friendly"
-                _journal_append "chflags" "$label" "$domain" "$key" "$type" "$new_val" "$current"
                 applied=$((applied + 1))
             else
+                _recovery finish "$token" failed || true
                 log_err "Failed: $label → $friendly"
                 failed=$((failed + 1))
             fi
@@ -1080,11 +1121,11 @@ apply_audited_defaults() {
         if [[ "$domain" == "nvram" ]]; then
             local nvram_val; nvram_val=$(_nvram_byte_for_bool "$new_val")
             require_sudo
-            if sudo nvram "${key}=${nvram_val}" 2>/dev/null; then
+            if sudo nvram "${key}=${nvram_val}" 2>/dev/null && _recovery finish "$token" applied; then
                 _apply_success "$label → $friendly"
-                _journal_append "nvram" "$label" "$domain" "$key" "$type" "$new_val" "$current"
                 applied=$((applied + 1))
             else
+                _recovery finish "$token" failed || true
                 log_err "Failed: $label → $friendly"
                 failed=$((failed + 1))
             fi
@@ -1093,12 +1134,12 @@ apply_audited_defaults() {
 
         # Handle finder_sort entries — nested dict in com.apple.finder, written via PlistBuddy
         if [[ "$domain" == "finder_sort" ]]; then
-            if _finder_sort_write "$new_val"; then
+            if _finder_sort_write "$new_val" && _recovery finish "$token" applied; then
                 _apply_success "$label → $friendly"
-                _journal_append "finder_sort" "$label" "$domain" "$key" "$type" "$new_val" "$current"
                 applied=$((applied + 1))
                 MACRIFT_CHANGED_DOMAINS+=("com.apple.finder")
             else
+                _recovery finish "$token" failed || true
                 log_err "Failed: $label → $friendly"
                 failed=$((failed + 1))
             fi
@@ -1110,11 +1151,11 @@ apply_audited_defaults() {
             mkdir -p "$new_val" 2>/dev/null || true
         fi
 
-        if _defaults_cmd "write" "$domain" "$key" "$type" "$new_val" "$label" "${sudo_flag:-}"; then
+        if _defaults_cmd "write" "$domain" "$key" "$type" "$new_val" "$label" "${sudo_flag:-}" && _recovery finish "$token" applied; then
             _apply_success "$label → $friendly"
-            _journal_append "default" "$label" "$domain" "$key" "$type" "$new_val" "$current"
             applied=$((applied + 1))
         else
+            _recovery finish "$token" failed || true
             log_err "Failed: $label → $friendly"
             failed=$((failed + 1))
         fi
@@ -1188,13 +1229,25 @@ apply_reset_defaults() {
     for entry in "${RESET_ENTRIES[@]}"; do
         IFS='|' read -r label current new_val domain key type sudo_flag <<< "$entry"
 
+        if [[ "$MACRIFT_DRY_RUN" == true ]]; then
+            log_info "Dry run — reset $label"
+            continue
+        fi
+        local kind=default token
+        case "$domain" in chflags|nvram|finder_sort) kind="$domain" ;; esac
+        if ! token=$(_recovery prepare-reset "$kind" "$label" "$domain" "$key" "$type" "$current" "${sudo_flag:-}") || ! _recovery guard "$token"; then
+            log_err "Cannot safely prepare reset: $label"
+            failed=$((failed + 1))
+            continue
+        fi
         if [[ "$domain" == "finder_sort" ]]; then
             # current was captured from PlistBuddy or defaulted to "name" if unset
-            if _finder_sort_write "$current"; then
+            if _finder_sort_write "$current" && _recovery finish "$token" applied; then
                 _apply_success "$label → $current"
                 reset=$((reset + 1))
                 MACRIFT_CHANGED_DOMAINS+=("com.apple.finder")
             else
+                _recovery finish "$token" failed || true
                 log_err "Failed to reset: $label"
                 failed=$((failed + 1))
             fi
@@ -1209,10 +1262,11 @@ apply_reset_defaults() {
             else
                 local nvram_val; nvram_val=$(_nvram_byte_for_bool "$current")
                 require_sudo
-                if sudo nvram "${key}=${nvram_val}" 2>/dev/null; then
+                if sudo nvram "${key}=${nvram_val}" 2>/dev/null && _recovery finish "$token" applied; then
                     _apply_success "$label → $(_friendly_val "$current")"; reset=$((reset + 1))
                 else
-                    log_err "Failed to reset: $label"; failed=$((failed + 1))
+                    _recovery finish "$token" failed || true
+                log_err "Failed to reset: $label"; failed=$((failed + 1))
                 fi
             fi
             continue
@@ -1223,10 +1277,11 @@ apply_reset_defaults() {
                 log_warn "$label — no prior state recorded, skipping"
             else
                 local cf; cf=$(_chflags_for_visible "$current")
-                if chflags "$cf" ~/Library 2>/dev/null; then
+                if chflags "$cf" ~/Library 2>/dev/null && _recovery finish "$token" applied; then
                     _apply_success "$label → $(_friendly_val "$current")"; reset=$((reset + 1))
                 else
-                    log_err "Failed to reset: $label"; failed=$((failed + 1))
+                    _recovery finish "$token" failed || true
+                log_err "Failed to reset: $label"; failed=$((failed + 1))
                 fi
             fi
             continue
@@ -1241,7 +1296,7 @@ apply_reset_defaults() {
             rc=$?
         fi
 
-        if [[ $rc -eq 0 ]]; then
+        if [[ $rc -eq 0 ]] && _recovery finish "$token" applied; then
             if [[ "$current" == "default" ]]; then
                 _apply_success "$label → system default"
             else
@@ -1249,7 +1304,8 @@ apply_reset_defaults() {
             fi
             reset=$((reset + 1))
         else
-            log_err "Failed to reset: $label"
+            _recovery finish "$token" failed || true
+                log_err "Failed to reset: $label"
             failed=$((failed + 1))
         fi
     done

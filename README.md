@@ -103,7 +103,7 @@ Skip the menu and run a single action directly:
 | `save [<file.json>]`           | Snapshot current settings + packages to a manifest          |
 | `plugin <subcommand>`          | Manage plugins (see `macrift plugin help`)                   |
 
-`undo` and `drift` cover journaled changes: system tweaks, `macrift apply` manifests, Gatekeeper/DNS switches, package installs from the Apps menus (`brew`/`mas`) and LaunchAgent installs. Cleanup deletions and in-place patches (SpotX) have no inverse and are not journaled. `undo` uninstalls packages only with `MACRIFT_ALLOW_UNINSTALL=true`; App Store apps are recorded but left for manual removal.
+`undo` and `drift` cover journaled changes: system tweaks, `macrift apply` manifests, Gatekeeper/DNS switches, package installs from the Apps menus (`brew`/`mas`) and LaunchAgent installs. Cleanup deletions and in-place patches (SpotX) have no inverse and are not journaled. `undo` uninstalls packages only with `MACRIFT_ALLOW_UNINSTALL=true`; App Store apps are recorded but left for manual removal. Supported settings and config copies record their original state before writing; Undo checks that the current state still matches before restoring it. Later edits are preserved as conflicts. Legacy setting/file/plist records lack this verification and are skipped by automatic Undo. Arbitrary command inverses do not have the same guarantees.
 
 Pair with the one-shot install above to inspect someone else's Mac without leaving anything behind.
 
@@ -184,7 +184,7 @@ Export/import your packages with `.brewbak` backup files.
 
 ### 🛡️ Security & Privacy
 
-Everything here is opt-in and reversible — Gatekeeper, quarantine, and update deferral toggle both ways, and macrift shows the exact command before it runs.
+Everything here is opt-in. Gatekeeper and update deferral can be toggled; quarantine removal has no general inverse. macrift shows the command before it runs.
 
 | Tool                  | Description                                                                                   |
 | :-------------------- | :-------------------------------------------------------------------------------------------- |
@@ -206,7 +206,7 @@ Everything here is opt-in and reversible — Gatekeeper, quarantine, and update 
 
 ## 🔌 Plugins
 
-macrift is **extensible**. Any git repo with a `plugin.json` and a `menu.sh` becomes a new menu entry, inheriting macrift's TUI, dry-run, and journal-backed undo for free.
+macrift is **extensible**. Any git repo with a `plugin.json` and a `menu.sh` becomes a new menu entry, using macrift's TUI and helper APIs. Dry-run and journal-backed Undo depend on the helpers used; arbitrary plugin commands are not automatically reversible.
 
 ```bash
 macrift plugin add github.com/emylfy/claudemac

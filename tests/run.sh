@@ -673,6 +673,18 @@ compact_apply_probe() (
     MACRIFT_APPLY_CATEGORIES["$second"]=Finder
     AUDIT_ENTRIES=("$first" "$second")
     _defaults_cmd() { [[ "$2" == com.apple.dock ]]; }
+    # This probe tests output reporting; native recovery has isolated tests.
+    _recovery() {
+        case "$1" in
+            prepare-setting) printf '%s' "$3" ;;
+            finish)
+                if [[ "$3" == applied ]]; then
+                    _journal_append default "$2" com.apple.dock test -bool true false
+                fi ;;
+            append) python3 "$MACRIFT_DIR/lib/recovery.py" append "$MACRIFT_JOURNAL" "$MACRIFT_SESSION" "$MACRIFT_OS_VER" ;;
+        esac
+    }
+
     apply_audited_defaults
 )
 compact_output=$(compact_apply_probe)
