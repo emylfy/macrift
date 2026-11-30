@@ -146,6 +146,7 @@ _profile_detect() {
 # Manifest `dest` values intentionally keep a literal ~ (the apply side expands it).
 # shellcheck disable=SC2088
 _profile_export() {
+    local profile_home="${2:-$HOME}"
     local target="$1"
     mkdir -p "$target/dotfiles" "$target/plists"
 
@@ -178,13 +179,13 @@ _profile_export() {
         cp "$1" "$target/dotfiles/$2" 2>/dev/null || return 0
         printf 'dotfiles/%s\t%s\n' "$2" "$3" >> "$dot_tmp"
     }
-    _profile_copy_dotfile "$HOME/.zshrc" ".zshrc" "~/.zshrc"
-    _profile_copy_dotfile "$HOME/.config/starship.toml" "starship.toml" "~/.config/starship.toml"
-    _profile_copy_dotfile "$HOME/.config/ghostty/config" "ghostty/config" "~/.config/ghostty/config"
-    _profile_copy_dotfile "$HOME/.config/fastfetch/config.jsonc" "fastfetch/config.jsonc" "~/.config/fastfetch/config.jsonc"
-    _profile_copy_dotfile "$HOME/Library/Application Support/Code/User/settings.json" "vscode-settings.json" "~/Library/Application Support/Code/User/settings.json"
-    _profile_copy_dotfile "$HOME/Library/Application Support/Cursor/User/settings.json" "cursor-settings.json" "~/Library/Application Support/Cursor/User/settings.json"
-    _profile_copy_dotfile "$HOME/.config/zed/settings.json" "zed-settings.json" "~/.config/zed/settings.json"
+    _profile_copy_dotfile "$profile_home/.zshrc" ".zshrc" "~/.zshrc"
+    _profile_copy_dotfile "$profile_home/.config/starship.toml" "starship.toml" "~/.config/starship.toml"
+    _profile_copy_dotfile "$profile_home/.config/ghostty/config" "ghostty/config" "~/.config/ghostty/config"
+    _profile_copy_dotfile "$profile_home/.config/fastfetch/config.jsonc" "fastfetch/config.jsonc" "~/.config/fastfetch/config.jsonc"
+    _profile_copy_dotfile "$profile_home/Library/Application Support/Code/User/settings.json" "vscode-settings.json" "~/Library/Application Support/Code/User/settings.json"
+    _profile_copy_dotfile "$profile_home/Library/Application Support/Cursor/User/settings.json" "cursor-settings.json" "~/Library/Application Support/Cursor/User/settings.json"
+    _profile_copy_dotfile "$profile_home/.config/zed/settings.json" "zed-settings.json" "~/.config/zed/settings.json"
 
     # 4. iTerm2 — whole-domain plist export into plists/.
     if defaults read com.googlecode.iterm2 &>/dev/null 2>&1; then

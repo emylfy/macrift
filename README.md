@@ -33,7 +33,21 @@ See every macOS tweak before it touches your system. One keypress to apply or sk
 
 - **Preview, then apply** — every `defaults write` shown with current value, new value, and a reset option. No surprise reboots, no "what did I just change"
 - **Pick what you want** — 70+ tweaks, Homebrew bundles, Mac App Store apps, bundled configs — all multi-select, none forced
-- **Move your setup** — save the full environment (Brewfile, defaults, dotfiles, editor, iTerm2, dock, Raycast) and restore on a fresh Mac
+- **Move your setup** — save supported settings, package selections, and configuration files, then restore them on a fresh Mac
+
+<details>
+<summary>What's included in a saved profile?</summary>
+
+- **Packages** — Homebrew formulae, casks, and App Store selections, stored in the profile manifest rather than a separate Brewfile.
+- **macOS defaults** — supported Dock, Finder, keyboard, input, screenshot, miscellaneous, and privacy settings.
+- **Dotfiles** — `.zshrc`, Starship, Ghostty, and FastFetch configs when present.
+- **Editors** — existing VSCode, Cursor, and Zed settings files.
+- **iTerm2** — exported preferences when available.
+- **Raycast** — an existing `.rayconfig` export when found; import it manually in Raycast.
+
+Dock layout save/restore is available separately in the Dock menu. A profile is not a full Mac backup.
+
+</details>
 
 ---
 
@@ -315,7 +329,7 @@ Organize Launchpad apps into folders by App Store category:
 
 Save settings and packages as JSON, or export a setup with configuration files to Desktop, Documents, or iCloud Drive. Import a saved setup and choose what to restore.
 
-Includes: Brewfile, macOS defaults (Dock, Finder, Keyboard, Screenshots), dotfiles (.zshrc, Starship, FastFetch, Ghostty), editor settings (VSCode, Cursor, Zed), iTerm2 config, dock layout, and Raycast extensions.
+Includes: Brewfile, macOS defaults (Dock, Finder, Keyboard, Screenshots), dotfiles (.zshrc, Starship, FastFetch, Ghostty), editor settings (VSCode, Cursor, Zed), iTerm2 config, dock layout, and an existing Raycast export when found (Raycast import is manual).
 
 </details>
 
