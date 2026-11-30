@@ -2,7 +2,7 @@
 # Cut a release: bump VERSION right before pushing, commit it, push main.
 # Run this INSTEAD of `git push` when you want to publish — the VERSION bump is
 # what users see as "update available" (they get the file via the release
-# tarball). The pre-push hook then tags v<VERSION>.
+# tarball). This script waits for CI before tagging and publishing.
 #
 # Plain `git push` ships code WITHOUT a release (no bump, no new tag) — use it
 # for WIP. Version is bumped only here, never per-commit, so day-to-day history
@@ -24,14 +24,9 @@ fi
 # Calver bump: YY.MM → YY.MM.1 → YY.MM.2 … ; a new month resets (26.05.7 → 26.06).
 current=$(cat VERSION 2>/dev/null || echo "")
 
-# A prepared-but-unreleased VERSION (bumped by hand, no tag yet) must not be
-# bumped again — push it as-is; the pre-push hook tags and releases it.
-if [[ -n "$current" ]] && ! git rev-parse -q --verify "refs/tags/v$current" >/dev/null; then
-    printf 'publish: v%s not yet released — pushing without a new bump\n' "$current"
-    git push origin main
-    printf 'publish: released v%s\n' "$current"
-    exit 0
-fi
+prepared=false
+tagged=$(git rev-parse -q --verify "refs/tags/v$current^{commit}" 2>/dev/null || true)
+if [[ -n "$current" && ( -z "$tagged" || "$tagged" == "$(git rev-parse HEAD)" ) ]]; then prepared=true; fi
 
 today_major=$(date +%y.%m)
 if [[ "$current" =~ ^([0-9]+\.[0-9]+)(\.([0-9]+))?$ ]]; then
@@ -51,12 +46,21 @@ else
     new_version="${cur_major:-$today_major}.$((cur_patch + 1))"
 fi
 
-printf '%s\n' "$new_version" >VERSION
-git add VERSION
-
-git commit -q -m "chore(release): v$new_version"
-printf 'publish: %s → %s\n' "${current:-<empty>}" "$new_version"
-
-# pre-push tags v<new_version> and carries it with the push.
-git push origin main
-printf 'publish: released v%s\n' "$new_version"
+if $prepared; then
+    new_version="$current"
+else
+    printf '%s\n' "$new_version" >VERSION
+    git add VERSION
+    git commit -q -m "chore(release): v$new_version"
+fi
+commit=$(git rev-parse HEAD)
+git -c push.followTags=false push origin main
+bash scripts/check-release-ci.sh --wait "$commit"
+tag="v$new_version"
+if ! git rev-parse -q --verify "refs/tags/$tag" >/dev/null; then
+    git tag -a "$tag" -m "Release $tag" "$commit"
+fi
+[[ "$(git rev-parse "$tag^{commit}")" == "$commit" ]] || exit 1
+git -c push.followTags=false push origin "refs/tags/$tag"
+bash scripts/release-assets.sh "$tag"
+printf 'publish: released %s\n' "$tag"

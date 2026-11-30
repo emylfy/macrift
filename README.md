@@ -56,7 +56,7 @@ curl -fsSL https://raw.githubusercontent.com/emylfy/macrift/main/install.sh | ba
 ```
 
 Installs to `~/.macrift`, creates a global `macrift` command, and launches automatically.
-Both channels download a **pinned, sha256-verified release tarball** — never floating `main`.
+Both channels download a **pinned, sha256-verified release tarball**. The curl installer itself is fetched from `main`.
 Doesn't touch your system until you choose what to apply.
 
 Prefer to read it first? Download, inspect, then run:

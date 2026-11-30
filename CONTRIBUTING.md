@@ -5,7 +5,7 @@ Thanks for helping out. This covers contributing to **macrift core**. Writing a
 
 ## Dev setup
 
-macrift is pure bash and requires **bash 4+** (namerefs, associative arrays).
+macrift uses Bash and Python helpers, and requires **bash 4+** (namerefs, associative arrays).
 macOS ships bash 3.2, so the scripts re-exec into Homebrew bash at runtime — and
 the test suite does the same. Install the toolchain:
 
@@ -23,11 +23,13 @@ bash macrift.sh --dry-run  # show changes without applying
 
 ## Before you open a PR
 
-CI runs on `macos-latest`; reproduce it locally first. All three must be clean:
+CI runs on `macos-15` and `macos-latest`; reproduce it locally first. All three must be clean:
 
 ```bash
 # 1. Tests
 bash tests/run.sh
+PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s tests -p 'test_*.py'
+bash tests/profile-roundtrip.sh
 
 # 2. ShellCheck — exact CI invocation, per file
 find . -name "*.sh" -not -path "./.git/*" | while read -r f; do
@@ -39,7 +41,10 @@ find . -name "*.sh" -not -path "./.git/*" | while read -r f; do bash -n "$f" || 
 ```
 
 If you touch the change engine (journal, undo, drift, manifest) or the plugin
-loader, add or update assertions in `tests/run.sh` — it's plain bash, no bats.
+loader, add or update the relevant shell/Python tests. Recovery tests use temporary
+files and mocked native commands. Before releasing engine changes, verify apply,
+profile import and Undo on a disposable macOS account, including a manual edit
+that Undo must preserve.
 
 ## Code style
 

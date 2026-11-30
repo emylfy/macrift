@@ -1,19 +1,6 @@
 #!/usr/bin/env bash
-# Finalize a macrift release: build a checksummed tarball asset, attach it to the
-# GitHub Release, and bump the Homebrew formula in the tap.
-#
-# This runs ON TOP of the existing release flow (.githooks/publish bumps VERSION
-# and pushes; .githooks/pre-push tags v<VERSION>, pushes the tag, and creates the
-# GitHub Release). pre-push calls this right after creating the release; it is
-# also runnable by hand to (re)finalize a tag:
-#
-#   bash scripts/release-assets.sh v26.07            # build + upload + bump formula
-#   bash scripts/release-assets.sh --dry-run v26.07  # print actions, change nothing
-#
-# The formula bump needs a local checkout of the tap (emylfy/homebrew-macrift)
-# at $MACRIFT_TAP_DIR (default: ../homebrew-macrift next to this repo). If it's
-# absent the asset still ships and the formula step is skipped with a notice.
-
+# Verify exact-commit CI, upload to a draft, verify downloaded assets, then publish.
+# Usage: bash scripts/release-assets.sh [--dry-run] vYY.MM[.PATCH]
 set -euo pipefail
 
 # The pre-push hook exports an absolute GIT_DIR (notably under git worktrees),
@@ -59,6 +46,11 @@ if ! git rev-parse -q --verify "refs/tags/$TAG" >/dev/null; then
     exit 1
 fi
 
+[[ "$TAG" =~ ^v[0-9]{2}\.[0-9]{2}(\.[0-9]+)?$ ]] || exit 2
+commit=$(git rev-parse "$TAG^{commit}")
+[[ "$(git show "$TAG:VERSION")" == "$VER" ]] || { echo 'VERSION/tag mismatch' >&2; exit 1; }
+run bash "$REPO_ROOT/scripts/check-release-ci.sh" "$commit"
+
 # Build the asset from the tag (reproducible; stable macrift/ top dir for the
 # installer/self-update, independent of version).
 printf 'release-assets: building %s from %s\n' "macrift-$VER.tar.gz" "$TAG"
@@ -77,9 +69,30 @@ else
     printf 'release-assets: sha256 %s\n' "$SHA"
 fi
 
-# Attach both to the release (idempotent: --clobber replaces a prior upload).
-printf 'release-assets: uploading assets to release %s\n' "$TAG"
-run gh release upload "$TAG" "$ASSET" "$DIST/$SUMFILE" --clobber
+# Public assets are immutable here; only drafts may be uploaded/retried.
+draft=true
+if $DRY; then
+    printf '  [dry-run] create/resume draft; upload, download and verify assets; publish\n'
+else
+    if draft=$(gh release view "$TAG" --repo emylfy/macrift --json isDraft --jq .isDraft); then
+        [[ "$draft" == true || "$draft" == false ]] || exit 1
+    else
+        gh release create "$TAG" --repo emylfy/macrift --draft --verify-tag --generate-notes
+        draft=true
+    fi
+    if [[ "$draft" == true ]]; then
+        gh release upload "$TAG" "$ASSET" "$DIST/$SUMFILE" --repo emylfy/macrift --clobber
+    fi
+    verify_dir=$(mktemp -d)
+    trap 'rm -rf "$verify_dir"' EXIT
+    gh release download "$TAG" --repo emylfy/macrift --dir "$verify_dir" --pattern "macrift-$VER.tar.gz" --pattern "$SUMFILE"
+    ( cd "$verify_dir" && shasum -a 256 -c "$SUMFILE" )
+    cmp "$ASSET" "$verify_dir/macrift-$VER.tar.gz"
+    cmp "$DIST/$SUMFILE" "$verify_dir/$SUMFILE"
+    if [[ "$draft" == true ]]; then
+        gh release edit "$TAG" --repo emylfy/macrift --draft=false --latest
+    fi
+fi
 
 # Bump the Homebrew formula in the tap (optional).
 if [[ ! -f "$TMPL" ]]; then
@@ -88,6 +101,7 @@ elif [[ ! -d "$TAP_DIR/.git" ]]; then
     printf 'release-assets: tap not found at %s — skipping formula bump\n' "$TAP_DIR" >&2
     printf '  (set MACRIFT_TAP_DIR or clone emylfy/homebrew-macrift there)\n' >&2
 else
+    [[ -z "$(git -C "$TAP_DIR" status --porcelain)" ]] || { echo 'Tap has local changes; refusing to overwrite' >&2; exit 1; }
     printf 'release-assets: bumping formula in %s\n' "$TAP_DIR"
     run mkdir -p "$TAP_DIR/Formula"
     if $DRY; then
@@ -98,7 +112,9 @@ else
             > "$TAP_DIR/Formula/macrift.rb"
     fi
     run git -C "$TAP_DIR" add Formula/macrift.rb
-    run git -C "$TAP_DIR" commit -q -m "macrift $VER"
+    if $DRY || ! git -C "$TAP_DIR" diff --cached --quiet; then
+        run git -C "$TAP_DIR" commit -q -m "macrift $VER"
+    fi
     run git -C "$TAP_DIR" push
 fi
 

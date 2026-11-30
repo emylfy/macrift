@@ -21,13 +21,13 @@ a floating `main`:
   `main.tar.gz`. (This closes the prior failure mode where any commit to `main`
   propagated instantly and unverified to every user.)
 
-Releases are cut locally and inspectably (`.githooks/publish` → `pre-push` →
-`scripts/release-assets.sh`): VERSION bump, tag, GitHub Release, then a
-`git archive`-built tarball + `sha256` uploaded as assets and a rendered
-`Formula/macrift.rb` pushed to the tap. The formula bump uses local git
-credentials, not a CI secret. The release tarball is built with `git archive`
-from the tag (deterministic), and macrift ships and verifies **its own** built
-asset rather than GitHub's auto-generated archive (whose checksum can change).
+Releases are cut locally and inspectably (`.githooks/publish` →
+`scripts/release-assets.sh`): VERSION bump, push main, successful CI for that exact
+commit, tag, then a draft GitHub Release. The `git archive`-built tarball and
+checksum are uploaded, downloaded and verified before the release is published.
+The Homebrew formula update follows publication. Plain pushes do not publish;
+failed asset verification leaves the draft unpublished. This local procedure can
+still be bypassed by an administrator publishing manually.
 
 **What the checksum does — and doesn't — buy.** The `.sha256` is generated on
 the same machine and published to the same GitHub release as the tarball. So
