@@ -10,10 +10,10 @@ snapshots_menu() {
         clear
         local choice
         local -a descriptions=(
-            "Save current macrift settings and installed packages."
+            "Supported settings and package list; no config files."
             "Review a saved JSON setup before applying it."
-            "Include dotfiles and application configuration files."
-            "Choose which parts of a saved config bundle to restore."
+            "Settings, package list, dotfiles and supported app configs."
+            "Choose what to restore; review changes before applying."
         )
         choice=$(_menu_with_descriptions "Import / Export Setup" descriptions \
             "Export settings & packages (JSON)" \

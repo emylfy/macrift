@@ -8,6 +8,7 @@ save_profile() {
     printf '  %bSave your current setup to use on another Mac.%b\n\n' "$DIM" "$RESET"
 
     _profile_detect
+    printf '  %bSaves settings and configs, not apps or personal documents.%b\n\n' "$DIM" "$RESET"
 
     if ! confirm "Save all detected items?" "y"; then return; fi
 
@@ -102,6 +103,7 @@ _raycast_find_config() {
 
 # Show what's available to export
 _profile_detect() {
+    local profile_home="${1:-$HOME}"
     printf '  %bDetected on this Mac:%b\n' "$BOLD" "$RESET"
 
     command -v brew &>/dev/null \
@@ -110,25 +112,49 @@ _profile_detect() {
 
     printf '  %b✓%b  macOS defaults (Dock, Finder, Keyboard, Screenshots)\n' "$GREEN" "$RESET"
 
-    [[ -f "$HOME/.zshrc" ]] \
-        && printf '  %b✓%b  Dotfiles (.zshrc, starship, ghostty, fastfetch)\n' "$GREEN" "$RESET" \
-        || printf '  %b-%b  Dotfiles (none found)\n' "$DIM" "$RESET"
-
-    local has_editor=false
-    for p in "$HOME/Library/Application Support/Code/User/settings.json" \
-             "$HOME/Library/Application Support/Cursor/User/settings.json" \
-             "$HOME/.config/zed/settings.json"; do
-        [[ -f "$p" ]] && has_editor=true && break
+    local ghostty_config
+    ghostty_config=$(_ghostty_config_path "$profile_home" "${XDG_CONFIG_HOME:-$profile_home/.config}")
+    local -a config_paths=(
+        "$profile_home/.zshrc"
+        "$profile_home/.config/starship.toml"
+        "$ghostty_config"
+        "$profile_home/.config/fastfetch/config.jsonc"
+    )
+    local -a config_names=(.zshrc Starship Ghostty FastFetch)
+    local found="" i
+    for i in "${!config_paths[@]}"; do
+        [[ -f "${config_paths[$i]}" ]] || continue
+        found+="${found:+, }${config_names[$i]}"
     done
-    $has_editor && printf '  %b✓%b  Editor settings (VSCode, Cursor, Zed)\n' "$GREEN" "$RESET" \
-                || printf '  %b-%b  Editor settings (none found)\n' "$DIM" "$RESET"
+    if [[ -n "$found" ]]; then
+        printf '  %b✓%b  Dotfiles (%s)\n' "$GREEN" "$RESET" "$found"
+    else
+        printf '  %b-%b  Dotfiles (none found)\n' "$DIM" "$RESET"
+    fi
+
+    config_paths=(
+        "$profile_home/Library/Application Support/Code/User/settings.json"
+        "$profile_home/Library/Application Support/Cursor/User/settings.json"
+        "$profile_home/.config/zed/settings.json"
+    )
+    config_names=(VSCode Cursor Zed)
+    found=""
+    for i in "${!config_paths[@]}"; do
+        [[ -f "${config_paths[$i]}" ]] || continue
+        found+="${found:+, }${config_names[$i]}"
+    done
+    if [[ -n "$found" ]]; then
+        printf '  %b✓%b  Editor settings (%s)\n' "$GREEN" "$RESET" "$found"
+    else
+        printf '  %b-%b  Editor settings (none found)\n' "$DIM" "$RESET"
+    fi
 
     defaults read com.googlecode.iterm2 &>/dev/null 2>&1 \
         && printf '  %b✓%b  iTerm2 settings\n' "$GREEN" "$RESET"
 
     if [[ -d "/Applications/Raycast.app" ]]; then
         if [[ -n "$(_raycast_find_config)" ]]; then
-            printf '  %b✓%b  Raycast config (.rayconfig export)\n' "$GREEN" "$RESET"
+            printf '  %b✓%b  Raycast export (manual import)\n' "$GREEN" "$RESET"
         else
             printf '  %b-%b  Raycast (no .rayconfig export found)\n' "$DIM" "$RESET"
         fi
@@ -250,6 +276,7 @@ _profile_import() {
     fi
 
     if [[ ${#cats[@]} -eq 0 ]]; then
+        _profile_raycast_hint "$source"
         printf '\n'; log_err "Manifest has no restorable sections"; return
     fi
 
@@ -272,4 +299,11 @@ _profile_import() {
     printf '\n'
     manifest_apply_cli "$filtered"
     rm -f "$filtered"
+    _profile_raycast_hint "$source"
+}
+
+_profile_raycast_hint() {
+    if [[ -f "$1/raycast.rayconfig" ]]; then
+        printf '  %bRaycast: import raycast.rayconfig manually from this profile.%b\n' "$DIM" "$RESET"
+    fi
 }
