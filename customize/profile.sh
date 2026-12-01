@@ -181,7 +181,12 @@ _profile_export() {
     }
     _profile_copy_dotfile "$profile_home/.zshrc" ".zshrc" "~/.zshrc"
     _profile_copy_dotfile "$profile_home/.config/starship.toml" "starship.toml" "~/.config/starship.toml"
-    _profile_copy_dotfile "$profile_home/.config/ghostty/config" "ghostty/config" "~/.config/ghostty/config"
+    local ghostty_config ghostty_dest="~/.config/ghostty/config.ghostty"
+    ghostty_config=$(_ghostty_config_path "$profile_home" "${XDG_CONFIG_HOME:-$profile_home/.config}")
+    if [[ "$ghostty_config" == "$profile_home/"* ]]; then
+        ghostty_dest="~/${ghostty_config#"$profile_home/"}"
+    fi
+    _profile_copy_dotfile "$ghostty_config" "ghostty/config" "$ghostty_dest"
     _profile_copy_dotfile "$profile_home/.config/fastfetch/config.jsonc" "fastfetch/config.jsonc" "~/.config/fastfetch/config.jsonc"
     _profile_copy_dotfile "$profile_home/Library/Application Support/Code/User/settings.json" "vscode-settings.json" "~/Library/Application Support/Code/User/settings.json"
     _profile_copy_dotfile "$profile_home/Library/Application Support/Cursor/User/settings.json" "cursor-settings.json" "~/Library/Application Support/Cursor/User/settings.json"

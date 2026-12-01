@@ -32,3 +32,24 @@ copy_config() {
         return 1
     fi
 }
+
+# Resolve the last default config Ghostty loads. Prefer an existing modern file
+# over its legacy name; the macOS Application Support location loads after XDG.
+# Optional roots make path precedence testable without touching the real account.
+_ghostty_config_path() {
+    local user_home="${1:-$HOME}"
+    local xdg_root="${2:-${XDG_CONFIG_HOME:-$user_home/.config}}"
+    local folder file selected=""
+    for folder in "$xdg_root/ghostty" "$user_home/Library/Application Support/com.mitchellh.ghostty"; do
+        for file in config.ghostty config; do
+            if [[ -f "$folder/$file" ]]; then
+                # An empty higher-priority file contributes no settings.
+                if [[ -s "$folder/$file" || -z "$selected" ]]; then
+                    selected="$folder/$file"
+                fi
+                break
+            fi
+        done
+    done
+    printf '%s\n' "${selected:-$xdg_root/ghostty/config.ghostty}"
+}
