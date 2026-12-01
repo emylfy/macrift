@@ -46,6 +46,9 @@ jobs:
       - name: Profile round trip
         run: bash tests/profile-roundtrip.sh
 
+      - name: Ghostty presets
+        run: bash tests/ghostty-presets.sh
+
       - name: Plugin manifest lint
         run: |
           for p in tests/fixtures/*/; do

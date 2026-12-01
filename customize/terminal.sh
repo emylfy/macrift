@@ -198,24 +198,44 @@ _iterm2_system_tweaks() {
 }
 
 setup_ghostty() {
+    local choice preset
+    choice=$(show_menu "Ghostty appearance" \
+        "Catppuccin — automatic light / dark" \
+        "Graphite Smoke — translucent, Xray icon" \
+        "Graphite Matte — opaque, Xray icon" \
+        "Back")
+    case "$choice" in
+        1) preset=catppuccin ;;
+        2) preset=smoke ;;
+        3) preset=matte ;;
+        *) return ;;
+    esac
     if ! brew_install "ghostty" "cask"; then return; fi
-
-    local config_source="$MACRIFT_DIR/config/ghostty/config"
-    local config_target="$HOME/.config/ghostty/config"
-
-    if [[ ! -f "$config_source" ]]; then
-        log_warn "No Ghostty config found in config/ghostty/config"
-        log_info "Add your config there and re-run this"
-        wait_enter
-        return
-    fi
-
-    if confirm "Copy Ghostty config?" "y"; then
-        copy_config "$config_source" "$config_target"
-        _ghostty_install_themes
-        log_ok "Ghostty configured"
-    fi
+    _ghostty_apply_preset "$preset" "$(_ghostty_config_path)"
     wait_enter
+}
+
+_ghostty_apply_preset() {
+    local preset="$1" config_target="$2" config_source
+    case "$preset" in
+        catppuccin) config_source="$MACRIFT_DIR/config/ghostty/config" ;;
+        smoke|matte) config_source="$MACRIFT_DIR/config/ghostty/graphite-$preset.conf" ;;
+        *) log_err "Unknown Ghostty preset: $preset"; return 1 ;;
+    esac
+    log_info "Ghostty preset: $preset → $config_target"
+    log_warn "Replaces the full config, including font and key preferences. Existing contents are backed up for Undo."
+    [[ "$preset" != catppuccin ]] && log_info "Graphite requires Ghostty 1.4+; includes FiraCode Nerd Font, size 14, and Xray icon."
+    if ! confirm "Apply this Ghostty preset?" "y"; then return 0; fi
+    if [[ "$MACRIFT_DRY_RUN" == true ]]; then
+        log_info "Dry run — would apply $preset; no config written"
+        return 0
+    fi
+    if [[ "$preset" == catppuccin ]]; then
+        _ghostty_install_themes || return 1
+    fi
+    copy_config "$config_source" "$config_target" || return 1
+    log_ok "Ghostty configured"
+    log_info "Press Cmd+Shift+, in Ghostty to reload; a new window or restart may be needed for transparency/icon changes."
 }
 
 _ghostty_install_themes() {
@@ -223,7 +243,7 @@ _ghostty_install_themes() {
     local base_url="https://raw.githubusercontent.com/catppuccin/ghostty/main/themes"
     local needed=(catppuccin-mocha catppuccin-latte)
 
-    mkdir -p "$themes_dir"
+    [[ "$MACRIFT_DRY_RUN" == true ]] || mkdir -p "$themes_dir"
 
     for theme in "${needed[@]}"; do
         if [[ -f "$themes_dir/$theme" ]]; then
@@ -237,6 +257,7 @@ _ghostty_install_themes() {
             log_ok "Theme $theme installed"
         else
             log_err "Failed to download $theme"
+            return 1
         fi
     done
 }
