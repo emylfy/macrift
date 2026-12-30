@@ -141,21 +141,21 @@ fi
 # list — incompatible plugin shows as 'incompatible', not filtered out
 write_manifest "$PT/future" '{"name":"future","version":"1.0.0","description":"f","compat":{"macrift_min":"26.05","macrift_api":99},"menu":{"section":"T","entry":"F","function":"f_menu"}}'
 out=$(_plugin_cli_list 2>&1)
-if echo "$out" | grep -qE "future[[:space:]].*incompatible"; then ok "incompatible plugin shown with status"; else no "incompatible plugin missing status"; fi
+if grep -qE "future[[:space:]].*incompatible" <<< "$out"; then ok "incompatible plugin shown with status"; else no "incompatible plugin missing status"; fi
 rm -rf "${PT:?}"/future
 
 # list — empty
 rm -rf "${PT:?}"/*
 out=$(_plugin_cli_list 2>&1)
-if echo "$out" | grep -q "No plugins installed"; then ok "empty list says No plugins installed"; else no "empty list message"; fi
+if grep -q "No plugins installed" <<< "$out"; then ok "empty list says No plugins installed"; else no "empty list message"; fi
 
 # dispatcher: default arg is list
 out=$(_plugin_cli 2>&1)
-if echo "$out" | grep -q "No plugins installed"; then ok "bare _plugin_cli defaults to list"; else no "bare _plugin_cli defaults to list"; fi
+if grep -q "No plugins installed" <<< "$out"; then ok "bare _plugin_cli defaults to list"; else no "bare _plugin_cli defaults to list"; fi
 
 # dispatcher: help
 out=$(_plugin_cli help 2>&1)
-if echo "$out" | grep -q "Usage: macrift plugin"; then ok "help renders usage"; else no "help renders usage"; fi
+if grep -q "Usage: macrift plugin" <<< "$out"; then ok "help renders usage"; else no "help renders usage"; fi
 
 # dispatcher: unknown subcommand
 if _plugin_cli no-such 2>/dev/null; then no "unknown subcommand returns 1"; else ok "unknown subcommand returns 1"; fi
@@ -483,8 +483,8 @@ if command -v git >/dev/null 2>&1; then
 {"name":"futcli","version":"1.0.0","description":"f","compat":{"macrift_min":"26.05","macrift_api":99},"menu":{"section":"X","entry":"F","function":"f_menu"}}
 JSON
     fut_out=$(_plugin_cli_info futcli 2>&1)
-    if echo "$fut_out" | grep -qE "Status:[[:space:]]+incompatible"; then ok "info: incompatible status"; else no "info: incompatible status"; fi
-    if echo "$fut_out" | grep -q "needs macrift API v99"; then ok "info: incompat reason shown inline"; else no "info: incompat reason shown inline" "got [$fut_out]"; fi
+    if grep -qE "Status:[[:space:]]+incompatible" <<< "$fut_out"; then ok "info: incompatible status"; else no "info: incompatible status"; fi
+    if grep -q "needs macrift API v99" <<< "$fut_out"; then ok "info: incompat reason shown inline"; else no "info: incompat reason shown inline" "got [$fut_out]"; fi
     rm -rf "$MACRIFT_PLUGINS_DIR/futcli"
 
     # --- lint ---
@@ -509,10 +509,10 @@ b_menu() {
 }
 SH
     lint_out=$(_plugin_cli_lint "$BAD_DIR" 2>&1)
-    if echo "$lint_out" | grep -q "defaults write"; then ok "lint flags raw 'defaults write'"; else no "lint flags raw 'defaults write'"; fi
-    if echo "$lint_out" | grep -q "if ! launchctl bootstrap"; then ok "lint flags mid-line 'launchctl bootstrap'"; else no "lint flags mid-line 'launchctl bootstrap'"; fi
-    if echo "$lint_out" | grep -q "mentioned in a comment"; then no "lint skips comment-only lines"; else ok "lint skips comment-only lines"; fi
-    if echo "$lint_out" | grep -q "curl"; then ok "lint flags 'curl | bash'"; else no "lint flags 'curl | bash'"; fi
+    if grep -q "defaults write" <<< "$lint_out"; then ok "lint flags raw 'defaults write'"; else no "lint flags raw 'defaults write'"; fi
+    if grep -q "if ! launchctl bootstrap" <<< "$lint_out"; then ok "lint flags mid-line 'launchctl bootstrap'"; else no "lint flags mid-line 'launchctl bootstrap'"; fi
+    if grep -q "mentioned in a comment" <<< "$lint_out"; then no "lint skips comment-only lines"; else ok "lint skips comment-only lines"; fi
+    if grep -q "curl" <<< "$lint_out"; then ok "lint flags 'curl | bash'"; else no "lint flags 'curl | bash'"; fi
 
     # --- update (idempotent — nothing changed upstream) ---
     pre_head=$(git -C "$MACRIFT_PLUGINS_DIR/sample-plugin" rev-parse HEAD 2>/dev/null || echo "?")
@@ -568,13 +568,13 @@ SH
     eq "lockfile records ref when @ref given" \
        "$(jq -r '.plugins."sample-plugin".ref' "$MACRIFT_PLUGINS_LOCK" 2>/dev/null)" \
        "v1.0.0"
-    if echo "$add_out" | grep -q "Menu entries:"; then ok "add summary: menu entries section"; else no "add summary: menu entries section"; fi
-    if echo "$add_out" | grep -q "Sample plugin"; then ok "add summary: shows the entry"; else no "add summary: shows the entry"; fi
+    if grep -q "Menu entries:" <<< "$add_out"; then ok "add summary: menu entries section"; else no "add summary: menu entries section"; fi
+    if grep -q "Sample plugin" <<< "$add_out"; then ok "add summary: shows the entry"; else no "add summary: shows the entry"; fi
 
     # --- update on a pinned install skips instead of failing on detached HEAD ---
     upd_out=$(_plugin_cli_update sample-plugin 2>&1)
-    if echo "$upd_out" | grep -q "pinned at v1.0.0"; then ok "update: pinned install skipped with ref"; else no "update: pinned install skipped with ref" "got [$upd_out]"; fi
-    if echo "$upd_out" | grep -q "Skipped: 1"; then ok "update: pinned counts as skipped"; else no "update: pinned counts as skipped" "got [$upd_out]"; fi
+    if grep -q "pinned at v1.0.0" <<< "$upd_out"; then ok "update: pinned install skipped with ref"; else no "update: pinned install skipped with ref" "got [$upd_out]"; fi
+    if grep -q "Skipped: 1" <<< "$upd_out"; then ok "update: pinned counts as skipped"; else no "update: pinned counts as skipped" "got [$upd_out]"; fi
 
     # --- @<sha> pinning (falls back to full clone + checkout) ---
     fx_sha=$(git -C "$FX_REPO" rev-parse HEAD)
@@ -1172,7 +1172,7 @@ printf 'enter\n' > "$TFG/keys"
 matching_out=$(env MACRIFT_NO_INIT=1 MACRIFT_THEME=dark TERM=xterm-256color \
     MACRIFT_DIR="$ROOT" TFG="$TFG" "$BASH" "$TFG/driver.sh" _tweak_wizard "Cat:0:6" 2>&1 >/dev/null | \
     LC_ALL=C perl -pe 's/\e\[[0-9;?]*[a-zA-Z]//g')
-if printf '%s' "$matching_out" | grep -q '✓ Already matching'; then
+if grep -q '✓ Already matching' <<< "$matching_out"; then
     ok "wizard: matching value has a checkmark"
 else
     no "wizard: matching value has a checkmark"
@@ -1186,7 +1186,7 @@ scroll_out=$(env MACRIFT_NO_INIT=1 MACRIFT_THEME=dark TERM=xterm-256color \
              MACRIFT_DIR="$ROOT" TFG="$TFG" TFG_DEPTH=2 TFG_TITLE="T" TFG_LINES=14 \
              "$BASH" "$TFG/driver.sh" show_menu "T" Item{1..30} "Back" 2>&1 >/dev/null | \
              LC_ALL=C perl -pe 's/\e\[[0-9;?]*[a-zA-Z]//g')
-if printf '%s' "$scroll_out" | grep -q '▌ *Item30'; then
+if grep -q '▌ *Item30' <<< "$scroll_out"; then
     ok "scroll: cursor stays visible at the bottom"
 else
     no "scroll: cursor stays visible at the bottom" "cursor row for Item30 never rendered"
